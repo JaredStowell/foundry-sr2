@@ -46,6 +46,8 @@ import { registerConnectionFolderHooks } from "./hooks/connection-folders.js";
 import { registerCreationRuleHooks } from "./hooks/creation-rules.js";
 import { sr2ApplyCharacterPrioritiesOnCreate } from "./hooks/priority-bootstrap.js";
 import { registerChatCommandHooks } from "./hooks/chat-commands.js";
+import { registerAuditHooks } from "./audit/history.js";
+import { SR2AuditLog } from "./audit/viewer.js";
 import "./hotbar.js";
 import { sr2GetRacialAttributeBounds, sr2GetRacialTraits } from "./sr2-rules.js";
 
@@ -219,6 +221,7 @@ Hooks.once("init", async function () {
   // Register system settings
   registerSystemSettings();
   registerChatCommandHooks();
+  registerAuditHooks();
 
   // Preload Handlebars templates
   preloadHandlebarsTemplates();
@@ -796,6 +799,15 @@ function registerSystemSettings() {
     default: false,
   });
 
+  game.settings.registerMenu("shadowrun2e", "auditLog", {
+    name: "Audit Log",
+    label: "Open Audit Log",
+    hint: "Review visible rolls and recent character, token, item and encounter changes.",
+    icon: "fas fa-clock-rotate-left",
+    type: SR2AuditLog,
+    restricted: false,
+  });
+
   game.settings.registerMenu("shadowrun2e", "dataImport", {
     name: "Import System Data",
     label: "Import Data",
@@ -828,6 +840,7 @@ function preloadHandlebarsTemplates() {
     "systems/shadowrun2e/templates/actor/ic-sheet.html",
     "systems/shadowrun2e/templates/item/item-sheet.html",
     "systems/shadowrun2e/templates/apps/quick-actions.html",
+    "systems/shadowrun2e/templates/apps/audit-log.html",
     "systems/shadowrun2e/templates/apps/item-browser.html",
     "systems/shadowrun2e/templates/apps/gear-purchase.html",
     "systems/shadowrun2e/templates/apps/data-import.html",

@@ -357,3 +357,82 @@
     & *, & *::before, & *::after { animation: none !important; transition: none !important; }
   }
 }
+
+/* Audit Log */
+.shadowrun2e .sheet-header .sr2-open-audit { width: auto; flex: 0 0 auto; }
+.sr2-audit-window .window-content { container-type: inline-size; }
+.sr2-audit-window .sr2-audit {
+  --log-columns: 100px 108px minmax(95px, 1fr) minmax(160px, 2.2fr) 16px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 320px;
+  padding: 4px;
+  gap: 9px;
+  & :is(.sr2-log-header, footer) { display: flex; align-items: center; gap: 8px; }
+  & .sr2-log-header { justify-content: space-between; }
+  & :is(h2, p) { margin: 0; padding: 0; border: 0; }
+  & :is(p, small, footer) { color: var(--cyber-text-secondary); font-size: 12px; }
+  & button { flex: 0 0 auto; width: auto; min-height: 29px; }
+  & .sr2-log-filters {
+    display: grid;
+    grid-template-columns: minmax(130px, 2fr) repeat(3, minmax(96px, 1fr)) auto;
+    gap: 6px;
+    padding: 5px 0;
+  }
+  & :is(input, select) { min-width: 0; width: 100%; }
+  & :is(.sr2-log-columns, summary) {
+    display: grid;
+    grid-template-columns: var(--log-columns);
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+  }
+  & .sr2-log-columns {
+    background: var(--cyber-bg-tertiary);
+    color: var(--cyber-text-secondary);
+    font-weight: 600;
+    border-radius: 4px;
+    font-size: 12px;
+  }
+  & .sr2-event-list { min-height: 0; overflow-y: auto; flex: 1; }
+  & .sr2-event { border-bottom: 1px solid var(--cyber-border); }
+  & summary { cursor: pointer; list-style: none; line-height: 1.4; }
+  & summary::-webkit-details-marker { display: none; }
+  & summary > span { overflow-wrap: anywhere; min-width: 0; }
+  & summary:focus-visible { outline: 2px solid var(--cyber-accent-cyan); outline-offset: -2px; }
+  & summary:hover, & .sr2-event[open] { background: var(--cyber-bg-secondary); }
+  & .sr2-event[open] summary > i { transform: rotate(90deg); }
+  & time { font-size: 12px; font-variant-numeric: tabular-nums; }
+  & small { display: block; margin-top: 2px; font-weight: 400; }
+  & .sr2-event-title { font-weight: 600; }
+  & .sr2-event-kind { font-size: 12px; color: #b4c7dd; }
+  & .sr2-event-kind i { width: 18px; text-align: left; }
+  & [data-kind="Rolls"] .sr2-event-kind { color: #6ae4e6; }
+  & [data-kind="Pools"] .sr2-event-kind { color: #a6dba1; }
+  & [data-kind="Damage"] .sr2-event-kind { color: #ff9dad; }
+  & [data-kind="Issues"] .sr2-event-kind { color: #ffc57b; }
+  & .sr2-event-details {
+    padding: 4px 12px 12px 120px;
+    font-size: 12px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  & code { display: block; color: var(--cyber-text-secondary); padding: 0; background: none; }
+  & .sr2-log-empty { padding: 20px; text-align: center; }
+  & .sr2-event-list:empty { flex: 0; }
+  & footer { margin-top: auto; border-top: 1px solid var(--cyber-border); padding-top: 8px; }
+  & footer > span { margin-right: auto; }
+  & output { white-space: nowrap; }
+}
+@container (max-width: 670px) {
+  .sr2-audit-window .sr2-audit {
+    --log-columns: 90px 1fr 1fr 14px;
+    & .sr2-log-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    & .sr2-log-filters input { grid-column: 1 / -1; }
+    & .sr2-log-columns { display: none; }
+    & .sr2-event-title { grid-area: 2 / 1 / 3 / -1; }
+    & .sr2-event-details { padding-left: 12px; }
+  }
+}

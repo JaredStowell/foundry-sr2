@@ -13,6 +13,8 @@ import {
   sr2ParseAugmentationModifierString,
 } from "../rules/augmentation-effects.js";
 import { sr2GetInitiativeTerms } from "../rules/initiative.js";
+import { sr2RollFlags } from "../audit/messages.js";
+import { sr2ApplyMessageMode } from "../utils/chat-mode.js";
 
 export class SR2Actor extends Actor {
   /** @override */
@@ -483,28 +485,7 @@ export class SR2Actor extends Actor {
     // Critical failure only occurs when ALL dice show 1 on their first roll
     const isCriticalFailure = totalOnes === dicePool && totalSuccesses === 0;
 
-    const chatData = {
-      user: game.user.id,
-      speaker: ChatMessage.getSpeaker({ actor: this }),
-      content: await foundry.applications.handlebars.renderTemplate(
-        "systems/shadowrun2e/templates/chat/dice-roll.html",
-        {
-          title: title,
-          successes: totalSuccesses,
-          ones: totalOnes,
-          isCriticalFailure: isCriticalFailure,
-          dicePool: dicePool,
-          targetNumber: targetNumber,
-          diceResults: diceResults,
-        },
-      ),
-    };
-
-    if (!suppressChat) {
-      ChatMessage.create(chatData);
-    }
-
-    return {
+    const result = {
       successes: totalSuccesses,
       ones: totalOnes,
       isCriticalFailure: isCriticalFailure,
@@ -514,6 +495,19 @@ export class SR2Actor extends Actor {
       successesBySource,
       onesBySource,
     };
+    if (!suppressChat) {
+      const chatData = {
+        user: game.user.id,
+        speaker: ChatMessage.getSpeaker({ actor: this }),
+        flags: sr2RollFlags(this, title, result, options.audit),
+        content: await foundry.applications.handlebars.renderTemplate(
+          "systems/shadowrun2e/templates/chat/dice-roll.html",
+          { title, ...result },
+        ),
+      };
+      await ChatMessage.create(sr2ApplyMessageMode(chatData));
+    }
+    return result;
   }
 
   /**

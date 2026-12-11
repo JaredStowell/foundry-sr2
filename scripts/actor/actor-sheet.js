@@ -21,6 +21,9 @@ import {
 } from "../sr2-rules.js";
 import { sr2LogDebug } from "../utils/logger.js";
 import { sr2ApplyMessageMode } from "../utils/chat-mode.js";
+import { sr2ActionFlags } from "../audit/messages.js";
+import { sr2AuditIssue } from "../audit/history.js";
+import { SR2AuditLog } from "../audit/viewer.js";
 import {
   ensureEncounterCombatant,
   rollEncounterInitiative,
@@ -647,6 +650,11 @@ export class SR2ActorSheet extends ActorSheet {
     // Track changes before core listeners can synchronously submit the form.
     if (this.isEditable) this._trackDirtyFormFields(html);
     super.activateListeners(html);
+    html.find(".sr2-open-audit").on("click", () => {
+      const log = new SR2AuditLog();
+      log.initialActor = this.actor.uuid;
+      log.render(true);
+    });
 
     // Initialize health data if needed
     this._initializeHealthData();
@@ -2439,6 +2447,7 @@ export class SR2ActorSheet extends ActorSheet {
 
                   // Handle pool dice
                   const poolsUsed = [];
+                  const adjustments = [];
                   let totalPoolDice = 0;
 
                   availablePools.forEach((pool) => {
@@ -2467,6 +2476,9 @@ export class SR2ActorSheet extends ActorSheet {
                         const cap = Number(poolCaps?.[pool.key]);
                         const maxFromCap = Number.isFinite(cap) ? cap : Infinity;
                         actualDiceUsed = Math.min(diceUsed, pool.current, maxFromCap);
+                      }
+                      if (actualDiceUsed !== diceUsed) {
+                        adjustments.push(`${pool.name} requested ${diceUsed}, used ${actualDiceUsed}`);
                       }
                       if (actualDiceUsed > 0) {
                         totalPoolDice += actualDiceUsed;
@@ -2530,7 +2542,7 @@ export class SR2ActorSheet extends ActorSheet {
                     finalDicePool,
                     finalTargetNumber,
                     finalTitle,
-                    { sources },
+                    { sources, audit: { title, adjustment: adjustments.join(" · ") } },
                   );
 
                   // Show modifier breakdown in chat if there were ranged modifiers
@@ -2548,7 +2560,7 @@ export class SR2ActorSheet extends ActorSheet {
                     </div>
                   `,
                     };
-                    ChatMessage.create(modifierChatData);
+                    ChatMessage.create(sr2ApplyMessageMode(modifierChatData));
                   }
 
                   finish({
@@ -2562,6 +2574,7 @@ export class SR2ActorSheet extends ActorSheet {
                   });
                 } catch (error) {
                   console.error("SR2E | Failed to resolve TN roll dialog", error);
+                  sr2AuditIssue(rollActor, "Roll failed", "Check the pool balance and chat before rolling again.");
                   ui.notifications?.error?.("Roll failed (see console).");
                   finish({ rolled: false });
                 } finally {
@@ -2900,7 +2913,8 @@ export class SR2ActorSheet extends ActorSheet {
                 ? `Spell takes effect with ${spellResolution.netSuccesses} net successes.`
                 : "Spell miscast.";
 
-        await ChatMessage.create({
+        await ChatMessage.create(sr2ApplyMessageMode({
+          flags: sr2ActionFlags(this.actor, `${spell.name} · ${targetActor?.name ?? "Spell"}`, effectText),
           user: game.user.id,
           speaker: ChatMessage.getSpeaker({ actor: this.actor }),
           content: `
@@ -2916,7 +2930,7 @@ export class SR2ActorSheet extends ActorSheet {
               }</p>
             </div>
           `,
-        });
+        }));
       }
     } catch (error) {
       console.error("SR2E | Failed to cast spell", error);
@@ -2958,11 +2972,12 @@ export class SR2ActorSheet extends ActorSheet {
     const targetActor = targetToken?.actor || null;
 
     const resolveErrorChat = async (message) => {
-      await ChatMessage.create({
+      await ChatMessage.create(sr2ApplyMessageMode({
+        flags: sr2ActionFlags(this.actor, "Resolution interrupted", "Check the original chat message."),
         user: game.user.id,
         speaker: ChatMessage.getSpeaker({ actor: this.actor }),
         content: `<div class="sr2-combat-resolution"><p>${message}</p></div>`,
-      });
+      }));
     };
 
     const consumeAmmo = async () => {
@@ -2994,7 +3009,8 @@ export class SR2ActorSheet extends ActorSheet {
       );
       if (!attackResult?.rolled) return;
 
-      await ChatMessage.create({
+      await ChatMessage.create(sr2ApplyMessageMode({
+        flags: sr2ActionFlags(this.actor, attackType, "No single target selected"),
         user: game.user.id,
         speaker: ChatMessage.getSpeaker({ actor: this.actor }),
         content: `
@@ -3009,7 +3025,7 @@ export class SR2ActorSheet extends ActorSheet {
             <p><em>Target exactly one token to auto-resolve damage/resistance.</em></p>
           </div>
         `,
-      });
+      }));
 
       await consumeAmmo();
       return;
@@ -3170,7 +3186,8 @@ export class SR2ActorSheet extends ActorSheet {
           ? `${rangedResolution.finalLevel} ${adjustedDamage.damageType === "stun" ? "Stun" : "Physical"} (${rangedResolution.boxes} boxes)`
           : "No damage";
 
-      await ChatMessage.create({
+      await ChatMessage.create(sr2ApplyMessageMode({
+        flags: sr2ActionFlags(this.actor, `Ranged combat · ${targetActor.name}`, resultLabel),
         user: game.user.id,
         speaker: ChatMessage.getSpeaker({ actor: this.actor }),
         content: `
@@ -3185,7 +3202,7 @@ export class SR2ActorSheet extends ActorSheet {
               <p><strong>Result:</strong> ${resultLabel}${rangedResolution.finalLevel && rangedResolution.boxes > 0 ? (applied ? "" : " (not applied)") : ""}</p>
             </div>
         `,
-      });
+      }));
 
       await consumeAmmo();
       return;
@@ -3361,7 +3378,8 @@ export class SR2ActorSheet extends ActorSheet {
       ? `${meleeResolution.finalLevel} ${parsed.damageType === "stun" ? "Stun" : "Physical"} (${meleeResolution.boxes} boxes)`
       : "No damage";
 
-    await ChatMessage.create({
+    await ChatMessage.create(sr2ApplyMessageMode({
+      flags: sr2ActionFlags(this.actor, `Melee combat · ${targetActor.name}`, resultLabel),
       user: game.user.id,
       speaker: ChatMessage.getSpeaker({ actor: this.actor }),
       content: `
@@ -3376,7 +3394,7 @@ export class SR2ActorSheet extends ActorSheet {
           <p><strong>Result:</strong> ${resultLabel}${meleeResolution.finalLevel && meleeResolution.boxes > 0 ? (applied ? "" : " (not applied)") : ""}</p>
         </div>
       `,
-    });
+    }));
   }
 
   /**
@@ -5094,10 +5112,11 @@ export class SR2ActorSheet extends ActorSheet {
       </div>
     `;
 
-    ChatMessage.create({
+    ChatMessage.create(sr2ApplyMessageMode({
+      flags: sr2ActionFlags(this.actor, attackDescription, `${result.successes} successes`),
       user: game.user.id,
       speaker: ChatMessage.getSpeaker({ actor: this.actor }),
       content: chatContent,
-    });
+    }));
   }
 }

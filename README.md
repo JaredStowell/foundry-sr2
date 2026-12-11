@@ -50,6 +50,7 @@ Chat rolls do not spend any actor pools.
 
 ### Tools & Data
 
+- [Audit Log](docs/audit-log.md) for players and GMs. Open it beside the character name or from system settings to review rolls and recent changes.
 - Item Browser for adding cyberware, bioware, spells, adept powers, totems, weapons, armor, and gear
 - Multi-phase SR2 turn order in Foundry Combat
 - System Settings → **Import System Data** to rebuild compendiums from `data/*.json`

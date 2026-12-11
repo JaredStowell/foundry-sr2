@@ -23,6 +23,7 @@ import { SR2ItemSheet } from "../../item/item-sheet.js";
 import { SR2ItemBrowser } from "../../item-browser.js";
 import { SR2GearPurchaseApp } from "../../gear-purchase.js";
 import { SR2QuickActionsPopup } from "../../quick-actions.js";
+import { SR2AuditLog } from "../../audit/viewer.js";
 import { SR2CharacterImporter } from "../../character-importer.js";
 import { sr2EnhanceActorCreateDialog } from "../../create-actor-dialog.js";
 import { registerActorRuleHooks } from "../../hooks/actor-rules.js";
@@ -72,6 +73,7 @@ function activateTab(content, tab) {
 
 preview.mountApp = async (app, initialTab) => {
   const generation = renderGeneration;
+  if (activeApp instanceof SR2AuditLog) await activeApp.close();
   activeApp = app;
   const data = await app.getData();
   const path = app.template ?? app.options.template;
@@ -96,8 +98,13 @@ preview.mountApp = async (app, initialTab) => {
     activateTab(content, event.currentTarget.dataset.tab);
   });
   $(content).on("submit", "form", (event) => event.preventDefault());
+  if (app instanceof SR2AuditLog) app.activateListeners($(content));
   // Invoke the real handlers for the regression controls, against memory-only actors.
   if (app instanceof SR2ActorSheet) {
+    $(content).on("click", ".sr2-open-audit", () => {
+      sampleLog.initialActor = "Actor." + app.actor.id;
+      preview.mountApp(sampleLog);
+    });
     $(content).on("change", "[name]", async (event) => {
       const input = event.target;
       const value =
@@ -240,6 +247,31 @@ addApp(
   new SR2QuickActionsPopup({ token: { actor: mage, id: "mage-token", name: "Raven" } }),
 );
 addApp("Applications", "Follower gear purchase", new SR2GearPurchaseApp(follower));
+const sampleLog = new SR2AuditLog();
+const logTime = Date.now();
+const sampleEntries = [
+  ["Rolls", "Raven", "Drain resistance", "6 dice · TN 4 · 3 successes", "Base 4 + Magic 1 + Specific focus 1"],
+  ["Pools", "Raven", "Dice spent", "Magic Pool 4 → 3"],
+  ["Rolls", "Raven", "Heal", "8 dice · TN 4 · 4 successes", "Base 5 + Magic 2 + Additional 1"],
+  ["Pools", "Raven", "Dice spent", "Magic Pool 6 → 4"],
+  ["Damage", "Anna", "Condition changed", "Stun 1 → 3"],
+  ["Rolls", "Anna", "/rtn 6d6 5", "2 successes · Total 20", "Active dice  5, 2, 6, 4, 1, 2"],
+  ["Pools", "Anna", "Action pools refreshed", "Combat Pool 2 → 6 · Hacking Pool 0 → 9"],
+  ["Combat", "Encounter", "Combat updated", "Round 2 · Phase 14"],
+  ["Items", "Anna", "gear created · Medkit", "Item created"],
+  ["Resources", "Anna", "Resources changed", "Nuyen 3000 → 2500"],
+  ["Issues", "Raven", "Unconfirmed change", "Check the actor before retrying."],
+];
+sampleLog.readLog = () => ({
+  status: "Sample history",
+  rows: sampleEntries.map(([kind, subject, title, summary, detail], i) => ({
+    id: "preview-" + i, time: logTime - i * 34000,
+    kind, subject, title, summary, details: detail ? [detail] : [],
+    actorUuid: subject === "Encounter" ? "" : "Actor." + subject.toLowerCase(),
+    userId: subject, user: subject === "Encounter" ? "GM" : subject === "Raven" ? "Alex" : "Sam",
+  })),
+});
+addApp("Applications", "Audit log", sampleLog);
 for (const [label, path, data] of [
   ["Data import · pending", "apps/data-import.html", { dataImported: false }],
   ["Data import · complete", "apps/data-import.html", { dataImported: true }],

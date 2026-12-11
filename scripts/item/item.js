@@ -1,6 +1,7 @@
 /**
  * Extend the basic Item with Shadowrun 2E specific functionality
  */
+import { sr2ActionFlags } from "../audit/messages.js";
 import { sr2ApplyMessageMode } from "../utils/chat-mode.js";
 
 function sr2EscapeHtml(value) {
@@ -78,6 +79,7 @@ export class SR2Item extends Item {
         // For other items, show description or basic info
         ChatMessage.create(
           sr2ApplyMessageMode({
+            flags: sr2ActionFlags(this.actor, this.name, "Item card shared"),
             speaker: speaker,
             flavor: label,
             content: this._getItemDescription(),
@@ -110,6 +112,7 @@ export class SR2Item extends Item {
 
     ChatMessage.create(
       sr2ApplyMessageMode({
+        flags: sr2ActionFlags(this.actor, this.name, "Item card shared"),
         speaker: speaker,
         flavor: `Weapon: ${this.name}`,
         content: content,
@@ -142,6 +145,7 @@ export class SR2Item extends Item {
 
     ChatMessage.create(
       sr2ApplyMessageMode({
+        flags: sr2ActionFlags(this.actor, this.name, "Item card shared"),
         speaker: speaker,
         flavor: `Spell: ${this.name}`,
         content: content,
@@ -176,6 +180,7 @@ export class SR2Item extends Item {
 
     ChatMessage.create(
       sr2ApplyMessageMode({
+        flags: sr2ActionFlags(this.actor, this.name, "Item card shared"),
         speaker: speaker,
         flavor: `Skill: ${this.name}`,
         content: content,

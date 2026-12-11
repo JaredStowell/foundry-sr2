@@ -96,6 +96,10 @@ export async function sr2ExecuteRtnCommand(parsedCommand, chatData = {}, createO
     const outcome = `${successes} success${successes === 1 ? "" : "es"}`;
 
     const speaker = chatData?.speaker ?? Messages?.getSpeaker?.() ?? { alias: game?.user?.name };
+    const speakerToken =
+      speaker?.scene && speaker?.token
+        ? game.scenes?.get(speaker.scene)?.tokens?.get(speaker.token)
+        : null;
     const safeFormula = sr2EscapeHtml(formula);
 
     const messageData = {
@@ -118,6 +122,7 @@ export async function sr2ExecuteRtnCommand(parsedCommand, chatData = {}, createO
             total,
             successes,
             success,
+            ...(speakerToken?.actor?.uuid ? { actorUuid: speakerToken.actor.uuid } : {}),
           },
         },
       },

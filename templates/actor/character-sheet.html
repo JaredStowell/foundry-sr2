@@ -6,6 +6,9 @@
     <div class="header-fields">
 	      <div class="sr2-header-title">
 	        <h1 class="charname"><input name="name" type="text" value="{{actor.name}}" placeholder="Character Name"/></h1>
+            <button type="button" class="sr2-open-audit sr2-small-action" title="View activity for this actor">
+              <i class="fas fa-clock-rotate-left"></i> Audit Log
+            </button>
 	        </div>
 	        {{#if (eq actor.type "follower")}}
 	          <div class="header-subrow follower-leader">

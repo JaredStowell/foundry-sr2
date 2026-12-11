@@ -1,0 +1,30 @@
+<section class="sr2-audit">
+  <header class="sr2-log-header">
+    <div>
+      <h2>Activity</h2>
+      <p>{{#if isGM}}World changes and rolls visible to you{{else}}Your characters, encounters and rolls visible to you{{/if}}</p>
+    </div>
+    <button type="button" data-log="export" title="Download all matching entries as JSON"><i class="fas fa-download"></i> Export results</button>
+  </header>
+  <div class="sr2-log-filters">
+    <input type="search" name="search" aria-label="Search activity" placeholder="Search activity or UUID…">
+    <select name="category" aria-label="Activity type">
+      <option value="">All activity</option>
+      {{#each kinds}}<option value="{{this}}">{{this}}</option>{{/each}}
+    </select>
+    <select name="actor" aria-label="Actor"><option value="">All actors</option></select>
+    <select name="user" aria-label="User"><option value="">All users</option></select>
+    <button type="button" data-log="clear">Clear filters</button>
+  </div>
+  <div class="sr2-log-columns" aria-hidden="true">
+    <span>Time</span><span>Type</span><span>Actor / user</span><span>Activity / result</span>
+  </div>
+  <div class="sr2-event-list" role="region" aria-label="Activity history" tabindex="0"></div>
+  <p class="sr2-log-empty" hidden></p>
+  <footer>
+    <span><span class="sr2-log-storage"></span> · Latest 500 entries</span>
+    <button type="button" data-log="newer" aria-label="Newer entries"><i class="fas fa-chevron-left"></i></button>
+    <output class="sr2-log-count" aria-live="polite"></output>
+    <button type="button" data-log="older" aria-label="Older entries"><i class="fas fa-chevron-right"></i></button>
+  </footer>
+</section>
