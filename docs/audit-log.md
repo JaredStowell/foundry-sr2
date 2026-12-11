@@ -9,7 +9,15 @@ Open **Audit Log** next to the character name. The view starts on that actor. Ch
 3. Compare the actor UUID on the roll with the one on the pool entry. A token-specific actor has a different UUID from the world actor. See [how to check one older token](character-state-review.md#inspect-one-placed-token-without-changing-it).
 4. Use **Export results** to download the currently authorized matches as JSON, across pages. Times are displayed locally and exported as Unix milliseconds. Filters also search expanded details. Review the file before sharing it.
 
-For example, a caster uses four base dice, two Magic Pool dice and one Additional die. The roll should show seven dice and the source breakdown. The matching Magic Pool change should show a decrease of two. An earlier dialog’s requested amount can differ from what remained at submission. Look for that adjustment in the expanded roll.
+For example, a caster uses four base dice, two Magic Pool dice and one Additional die. The roll should show seven dice and the source breakdown. The matching Magic Pool change should show a decrease of two. If the final balance changed before submission, look for the requested and used counts in the expanded roll.
+
+## Troubleshoot a session
+
+- **Pool mismatch** — compare the UUIDs and the order of spends, refills and returns. **Clear picks** leaves the actor alone. **Refill action pools** leaves Karma alone. **Reset all** on Main restores Karma as well.
+- **Roll failed** — check for **Dice returned after failed roll**. If a pool changed in the meantime, the system leaves that balance for manual review. A roll with zero successes is a completed roll.
+- **Unfinished spell** — check the cast, resistance and outcome together. If Drain is pending, use the stated target, severity and remaining dice with the GM. Resolve only the outstanding part. Casting again would start a new action.
+- **Missing money** — filter for the payer to check cash, then the recipient to check item creation. A new sponsored creation item identifies the leader’s budget. A completed creation roll shows the random amount separately from the retained balance.
+- **Chat command** — enter `/rtn` for a prompt or `/rtn 6 4` for six dice at TN 4. Look for one roll entry. A chat roll never changes a pool.
 
 ## Visibility and retention
 

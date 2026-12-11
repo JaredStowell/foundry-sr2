@@ -4,14 +4,14 @@
 
 Use the **Character** sheet for the operator, driving skills and Vehicle Control Rig (VCR). Use a separate **Vehicle** actor for each vehicle or drone. Record the remote deck, channels and who controls each asset. **Control Pool** supports eligible vehicle tests. **Hacking Pool** requires a separate [Decker](decker.md) setup and an eligible Matrix test. Computer skill alone grants neither.
 
-**Current limit.** The vehicle sheet is a record of equipment and condition. Coordinate control mode, commands, initiative and chases with the GM. Installing a rig can change physical initiative and still leave the Control row hidden.
+**Current limit.** Main and the roll window show the character’s Control balance. The vehicle sheet tracks equipment and condition. Check the calculated bonus, current mode, commands, initiative and chases with the GM.
 
 ## At the table
 
 | What you should be able to do | Current play |
 | --- | --- |
 | Distinguish ordinary driving, jumped-in control, remote orders and a vehicle acting on Pilot. Switch the controlling character and active vehicle without duplicating turns. | **Manual** — Set vehicle type, on/off-road Handling, speed, acceleration, Body, armor, Signature, Autonav, Pilot, Sensor, load and cargo. There is no operator or control-mode workflow. |
-| Install a VCR, spend Essence, and calculate Control from natural Reaction plus only the rig’s Reaction bonus. Apply rig initiative dice while jumped in. Ignore unrelated reflex boosters. | **Bug** — The catalog uses Vehicle Ctrl Rig. Character checks expect Control Rig. Generic augmentation math applies the bonuses outside the rig. Check both physical and rigged totals, **B09**. |
+| Install a VCR, spend Essence, and calculate Control from natural Reaction plus only the rig’s Reaction bonus. Apply rig initiative dice while jumped in. Ignore unrelated reflex boosters. | **Bug** — The catalog’s Vehicle Ctrl Rig contributes to generic bonuses. A spelled-out Control Rig can add the bonus again. Check physical and rigged totals separately (**B09**). |
 | Use the correct vehicle skill and add at most that many Control dice. Apply Handling, terrain, unfamiliarity, conditions and VCR adjustment where appropriate. | **Partial** — Use the skill dialog and enter the TN manually. Generic Control has no base-dice cap or reliable eligibility check, **B04**. A manual driver gets no rig bonus. |
 | Assign one or more drones, issue an order and distinguish a shared command from individual control. Track the action, active orders, Pilot, Sensor tests and consequences of losing control. | **Manual** — Keep a roster and command log. The GM sets complexity. Roll Pilot against that TN for autonomous orders. One success follows the order, extra successes allow latitude. |
 | Before initiative, reserve Control dice for Position. Secretly choose Flight, Pursuit or Fight. Roll vehicle skill plus allocation against Handling plus terrain, then reveal choices. | **Manual** — Record the allocation for the entire Combat Turn. Subtract it again at each action refresh. The generic refresh restores the full pool. |
@@ -34,7 +34,7 @@ Use the **Character** sheet for the operator, driving skills and Vehicle Control
 | Restricted | +2 | +4 | 0 |
 | Tight | +4 | +2 | +2 |
 
-The [vehicle calculations](../../scripts/rules/matrix-rigging.js#L8-L34) distinguish these three tables. The sheet does not select one and run the sequence for the driver.
+The [vehicle calculations](../../scripts/rules/matrix-rigging.js#L79-L105) distinguish these three tables. The sheet does not select one and run the sequence for the driver.
 
 ## Table check
 

@@ -18,4 +18,4 @@ Use this page for a nonmagical equipment specialist or a runner with Build/Repai
 
 An electronics project with comparable price ¥1,000 uses the technical divisor 50, giving 20 base hours. With normal conditions and a reference, technical TN 6 becomes 5. Four successes give five hours. Record when it finishes and charge the agreed amount once. Do not add Hacking or Control.
 
-[Build and repair](../../RULES.md#buildrepair-skills-br) · [Time calculations](../../scripts/rules/skill-procedures.js#L227-L256) · [Catalog](../../data/skills.json) · [Vehicle health](../../scripts/actor/vehicle-sheet.js#L312-L327)
+[Build and repair](../../RULES.md#buildrepair-skills-br) · [Time calculations](../../scripts/rules/skill-procedures.js#L227-L256) · [Catalog](../../data/skills.json) · [Vehicle health](../../scripts/actor/vehicle-sheet.js#L314-L317)

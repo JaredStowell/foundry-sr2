@@ -2,7 +2,7 @@
 
 Start with [Every runner](all-runners.md), then choose your role below. For each action, read the left column for what SR2 permits and the right column for what you can do in this system today. Each page ends with a **table check** you can try in a disposable world. Its numbers describe the expected outcome, including where the current software gets it wrong.
 
-**For planning**, see [prioritized gaps](gaps.md). **For debugging**, see the [gameplay review](../code-review.md) and [pool, save and token checks](../character-state-review.md).
+Use the [Audit Log](../audit-log.md) to check a roll or follow a change across two sheets. For planning, see the [prioritized gaps](gaps.md). For debugging, see the [gameplay review](../code-review.md) and [pool, save and token checks](../character-state-review.md).
 
 | Label | Meaning |
 | --- | --- |
@@ -63,4 +63,4 @@ These 25 guides cover all 16 [named SR2 examples](../../RULES.md#archetypes), a 
 
 Create a **Character** for a player. The [actor dialog](../../scripts/create-actor-dialog.js) uses the archetype picker for contacts and followers. The [loadout catalog](../../data/archetypes.json) has 14 entries, omits Street Mage and Street Samurai and records unresolved choices for several others. Cyberdecks, vehicles (including drones), spirits, critters and IC are supporting actors. They appear in their operators’ guides.
 
-Coverage reflects [system 1.0.30](../../system.json) at [1337fba](https://github.com/JaredStowell/foundry-sr2/commit/1337fbaed771b5bcdff9de5ae322412f8f4da71e). Source inspection, local tests, targeted handler checks and the standalone gallery establish the described paths. Test permissions, persistence and simultaneous actions in a real Foundry 14 world before treating a workflow as verified in play.
+These guides describe the [current source on main](https://github.com/JaredStowell/foundry-sr2/tree/main). The original review covered [1337fba](https://github.com/JaredStowell/foundry-sr2/commit/1337fbaed771b5bcdff9de5ae322412f8f4da71e). A world installed from a previous release may have older controls. Local tests, handler checks and the standalone gallery cover the described paths. Verify permissions, persistence and simultaneous actions in a disposable multiplayer Foundry 14 world.

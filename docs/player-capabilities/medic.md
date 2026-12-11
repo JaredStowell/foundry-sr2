@@ -18,4 +18,4 @@ This is a **tabletop character role**. Use Biotech, relevant knowledge, a medkit
 
 For an SR2 character with Moderate Physical damage, natural Body 3 and normal conditions, a medkit and no magical modifier, use Biotech TN 6. Two successes take ten game minutes and lower the wound to Light. Leave Stun alone and record the attempt. A Deadly result needs a separate stabilization check.
 
-[Damage and healing](../../RULES.md#damage-and-healing) · [First aid rules](../../RULES.md#first-aid-biotech) · [Damage updates](../../scripts/actor/actor-sheet-helpers.js#L202-L236) · [Drain calculations](../../scripts/rules/spellcasting.js#L148-L204)
+[Damage and healing](../../RULES.md#damage-and-healing) · [First aid rules](../../RULES.md#first-aid-biotech) · [Damage updates](../../scripts/actor/actor-sheet-helpers.js#L205-L232) · [Drain calculations](../../scripts/rules/spellcasting.js#L148-L204)

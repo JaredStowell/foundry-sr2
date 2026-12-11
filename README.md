@@ -36,7 +36,8 @@ A game system for playing Shadowrun, Second Edition (SR2) in Foundry Virtual Tab
 
 - SR2 d6 success tests with Target Numbers (Rule of One, Rule of Six)
 - Skills with Concentrations/Specializations; roll Base/Concentration/Specialization ratings
-- Dice pool counters with spend and refresh controls. Check [Hacking](docs/player-capabilities/decker.md) and [Control](docs/player-capabilities/rigger.md) eligibility manually.
+- Main and roll windows share tracked balances, including [Hacking](docs/player-capabilities/decker.md) and [Control](docs/player-capabilities/rigger.md). Check eligibility manually.
+- **Clear picks** clears a roll. **Refill action pools** leaves Karma alone. **Reset all** on Main includes Karma. **Additional** supplies manual dice without a debit.
 - Spell casting with Force and Drain resistance
 - Cyberware/bioware installation with Essence and Bio Index tracking
 

@@ -18,4 +18,4 @@ Choose **Physical Adept**. Your Magic rating is a ceiling for purchased powers. 
 
 At Magic 6, buy Astral Perception (2), Combat Sense +1 (2), Increased Reflexes +1d6 (1) and Improved Stealth +1 (0.25). Expect 5.25 points used, one extra initiative die and one extra Combat Pool die. Verify that Stealth receives its extra die exactly once. Losing one Magic requires giving up a full point of improvements even though the overage is only 0.25. Projection and casting remain unavailable.
 
-[Adept rules](../../RULES.md#physical-adept-powers-sr2-core) · [Powers](../../data/AdeptPowers.json) · [Cost display](../../scripts/actor/actor-sheet.js#L478-L541) · [Modifiers](../../scripts/actor/actor.js#L339-L393) · [Astral play](magic.md#astral-play)
+[Adept rules](../../RULES.md#physical-adept-powers-sr2-core) · [Powers](../../data/AdeptPowers.json) · [Cost display](../../scripts/actor/actor-sheet.js#L460-L537) · [Modifiers](../../scripts/actor/actor.js#L345-L400) · [Astral play](magic.md#astral-play)

@@ -12,7 +12,7 @@ Follow the full [Shaman](shaman.md) path with an urban totem. Your distinctive c
 | Study at a lodge dedicated to the totem and distinguish spells already learned from new ones that need better facilities. | **Partial** — Record materials and site. The example’s rating 1 materials alone cannot support learning a Force 3 spell. |
 | Choose an eligible domain, compare city, hearth and other overlapping boundaries, and call only one nature spirit into service. | **Manual** — Choose the most specific domain with the GM before using the Conjuring skill. Check the benefit of a matching spirit focus and resist Charisma Drain. |
 | Spend services on eligible powers, switch form, use standby, and release the spirit at the next sunrise or sunset. | **Partial** — Use the Spirit sheet. Domain changes, time limits, changed instructions and service expiry are manual. |
-| Cast and sustain spells in crowded scenes, protect named allies and separate astral perception from projection. | **Partial** — Use [magic procedures](magic.md). Check area recipients, visibility, focus dice, Defense and Drain manually, **B01–B04, B14–B15**. |
+| Cast and sustain spells in crowded scenes, protect named allies and separate astral perception from projection. | **Partial** — Use [magic procedures](magic.md). Check area recipients, visibility, focus dice, Defense and Drain manually, **B04, B14–B15**. |
 
 ## Table check
 
