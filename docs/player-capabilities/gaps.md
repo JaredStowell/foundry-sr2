@@ -1,0 +1,46 @@
+# Player capability gaps
+
+[All 25 guides](README.md) · [Every runner](all-runners.md) · [19 bug reproductions](../code-review.md)
+
+**First fix outcomes that change saved character state.** Then connect the existing specialist records to the acting player. Hacking and Control already have stored balances and a general spend dialog. The missing piece for a player is using the right balance, rating, equipment and initiative together for a real action.
+
+Priority below reflects player impact. A manual rule can be playable if the table knows what to track. Incorrect automatic damage or a silent debit is harder to catch. The checks describe desired behavior.
+
+## 1. Protect existing play
+
+| Gap and affected players | What to change first | Acceptance check |
+| --- | --- | --- |
+| [Spell results](../code-review.md#b01-resisted-combat-spells-still-deal-damage) · B01–B03, B15 | Separate outcome, target application and mandatory Drain. Handle absent pools, other owners, canceled dialogs, variable Drain and unsupported tracks explicitly. | Mana Bolt 1 vs 2 causes zero damage, a tie retains minimum effect, and both require Drain. Retry a denied target write as GM without duplicating either outcome. Heal a Serious wound with zero Drain successes and check the caster’s track. |
+| [Pools](../code-review.md#b04-pool-dice-can-be-spent-on-unrelated-tests-and-above-legal-limits) · B04, B09, B14, B17–B18 | Decide legal dice and caps from the actor, action, mode and equipment. Check again at submission, persist spending once, and keep untracked bonuses distinct. | A two-die Etiquette roll allows up to two Karma and zero specialist dice. Magic cannot augment Conjuring. A failed roll leaves balances intact. Two simultaneous rolls cannot reuse the same pool or focus dice. |
+| [Purchasing](../code-review.md#b05-rapid-purchases-can-debit-only-once) · B05–B06 | Charge the actual payer once. Track purchases funded for linked actors across creation, play, failed item creation and retries. | Two ¥2,000 purchases against ¥3,000 result in one item and ¥1,000. Buying ¥2,000 for a follower from a ¥10,000 creation budget leaves ¥8,000. |
+| [Import](../code-review.md#b07-import-silently-drops-specialist-data-and-changes-totals) · B07 | Preserve specialist records or disclose skipped data. Reconcile implants, attributes, selected totem, powers, bonds, asset ownership and Karma after preparation. | Import a shaman with Wolf, reduced Essence, paid Karma, a focus and a vehicle. Reopen, compare values, inspect links and see a warning for any skipped field. |
+| [Magic loss](../code-review.md#b19-an-explicit-zero-magic-rating-rebounds-to-full) · B19 | Keep starting defaults separate from subsequent losses. | Bring a finalized magician from Magic 1 to zero. Reopen and verify the rating stays zero, casting is unavailable and the player sees which abilities are affected. |
+| [Turns](../code-review.md#b12-wounds-and-natural-reaction-are-lost-in-initiative) and [skill macros](../code-review.md#b08-skill-hotbar-macros-throw-before-rolling) · B08, B12–B13 | Share roll inputs between sheet and hotbar. Preserve natural and modified Reaction, apply injuries and enforce delay state and refresh timing. | Equal initiatives and adjusted Reaction resolve by natural Reaction. A delayed action never moves earlier or refills twice. A hotbar skill and its sheet button produce the same roll. |
+
+## 2. Make specialist actions playable end to end
+
+| Player | Available now | Missing workflow and completion check |
+| --- | --- | --- |
+| [Decker](decker.md) and [Elven Decker](elven-decker.md) | Deck and IC records, programs, load/active flags, memory display, icon damage, generic Hacking dice. | Select an owned deck and mode. Enforce persona and memory limits (**B10–B11**). Apply Response Increase and correct caps. Run a node encounter through execution, opposition, effects, damage, exit and dump shock. Switch to a terminal and lose Hacking. |
+| [Rigger](rigger.md) | Vehicle and drone records, ratings, equipment, condition and repair controls, generic Control dice. | Link the operator and assets. Separate ordinary driving, rigged control and Pilot orders. Apply the rig once, resolve Position before initiative, reserve those dice across refreshes and handle distance, actions, escape, damage, crashes and disconnection. A level 2 rig on Reaction 6 gives Control 10, with seven usable after reserving three. |
+| [Mage](mage.md), [Shaman](shaman.md) and their variants | Spell list, single-target casting, ordinary Drain, focus selectors, highest power focus, sustain toggle. | Separate learned and cast Force, bond ownership and activation, allocate defense to allies, track focus dice and locks, resolve area, split, stacked and restricted spells. A rating 2 specific focus used once on casting leaves one for Drain and none for a second cast if both were spent. |
+| [Conjurer](conjurer.md) and full magicians | Conjuring and Charisma rolls, spirit focus matching, Spirit form and service controls. | Apply staged Drain, create or update the right spirit, and enforce tradition, domain, roster, service, expiry and incapacity rules. Summon a nature spirit, spend a service, cross a domain and reach sunrise. Repeat with an elemental and verify it follows different rules. |
+| [Shamanic Adept](shamanic-adept.md), [Sorcerer](sorcerer.md), [Conjurer](conjurer.md), [Physical Adept](physical-adept.md) | Awakened, physical flag and tradition, selected totem, power cost display and some modifiers. | Represent each path and apply its permissions across creation, imports, actions and shortcuts (**B16**). Verify a sorcerer cannot summon, a conjurer cannot cast, a shamanic adept gets only eligible purposes without bonus dice, and a physical adept can purchase perception without projection. |
+| [Physical Adept](physical-adept.md) and augmented runners | Modifiers for attributes, initiative and Combat Pool. | Tie Improved Ability and skillsofts to skills, enforce level and point limits and handle conditional effects. Reducing Magic by one requires a full point of surrendered powers. An inactive item cannot keep granting dice. |
+
+[Matrix and rigging calculations](../../scripts/rules/matrix-rigging.js), [initiative mode calculations](../../scripts/rules/combat-turn.js), [spell helpers](../../scripts/rules/spell-resolution.js) and [skill procedures](../../scripts/rules/skill-procedures.js) are useful starting points. Test their actual callers. A helper passing a unit test does not show that a player can invoke it or that the result persists.
+
+## 3. Reduce table bookkeeping
+
+| Area | Missing capability | Completion check |
+| --- | --- | --- |
+| [Astral and ritual magic](magic.md) | Perception vs projection, assensing, astral attributes and order, body and Essence timers, barriers, tracing, ritual participants, resources, stages and study. | Project, advance an hour, return and recover. Run a ritual that aborts, then verify each participant’s Drain, including the guide’s. |
+| [Physical scenes](street-samurai.md) | Per-opponent surprise, movement and action limits, mixed-mode timing, target ownership, special effects, overflow and resistance across actor types. | Run two opponents with different surprise results. Track a single running phase and one target’s loss beyond ten Physical without losing overflow. |
+| [Contacts](face.md), [investigation](detective.md), [groups](gang-member.md) and [stealth](infiltrator.md) | Skill Web choices, perception and information detail, language and social modifiers, fees, callbacks, temporary help and obligations. | Ask a contact to check around, preserve the fee and reply time, and keep temporary assistants out of the permanent roster. |
+| [Recovery](medic.md) and [technical projects](technician.md) | Treatment timing and eligibility, stabilization, Magic loss, repair costs, elapsed time, availability and resale. | Record a timed test, interrupt it and resume under the right rule. A monitor change alone cannot count as completed work. |
+| [Progression](all-runners.md#between-runs) | Separate Good Karma, spend history, rerolls, permanent spends, team pool votes, training and upkeep. Decide Karma rounding and creation overspend policy. | End a scene, refresh eligible Karma, preserve permanent losses and verify an advancement purchase survives reopening. |
+| [Example characters](../../RULES.md#archetypes) | Align the 16 examples with the 14 [loadouts](../../data/archetypes.json), resolve listed omissions and distinguish player creation from follower setup. | Account for Street Mage and Street Samurai. A sample Decker needs an actual deck and programs, a Rigger needs selected drones, and a Shaman needs an eligible totem. |
+
+## Live verification still needed
+
+Use a disposable Foundry 14 world with a GM and two distinct player owners. Repeat each role’s table check from its own sheet. For any action that changes another actor, repeat it with a non-owner, close or cancel one dialog, then retry and reopen both sheets. Compare chat, actual dice spent, wounds, cash, linked records and the next action’s refresh. Run a mixed physical, astral, Matrix and vehicle scene to check ordering and mode changes. The standalone gallery cannot verify these behaviors.

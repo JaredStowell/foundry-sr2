@@ -1,0 +1,174 @@
+# Gameplay bug review
+
+Reviewed [main at 1337fba](https://github.com/JaredStowell/foundry-sr2/commit/1337fbaed771b5bcdff9de5ae322412f8f4da71e), system 1.0.30. The [player capability guides](player-capabilities/README.md) and [gap list](player-capabilities/gaps.md) cover missing workflows. This review covers existing behavior that can fail or produce the wrong result.
+
+**Fix first** — protect spell outcomes and resource balances. A resisted spell can injure the target, an interrupted cast can skip Drain, and two clicks can buy two items for the price of one. These are independent of how much SR2 automation a table wants.
+
+### How to read the evidence
+
+The existing suite passed (317 Vitest cases and three Node save tests), as did the syntax sweep. Additional local checks exercised the production actor, sheet, item browser, combat, and import methods with in-memory documents. Dice outcomes and rejected writes were supplied deterministically. Pool checks used the actual dialog HTML and callbacks in jsdom.
+
+The [standalone gallery](../scripts/dev/preview/README.md) rendered 69 of 69 variants and 128 tab panels in Chrome. Its linked-focus preview also showed Hacking and Control on a spell cast. No live multiplayer Foundry world was available. Actual permissions, document validation and event timing still need a Foundry 14 pass.
+
+## High impact
+
+### B01 Resisted combat spells still deal damage
+
+[Cast handler](../scripts/actor/actor-sheet.js#L2803-L2835) · [Effect comparison](../scripts/rules/spellcasting.js#L112-L127) · [Damage staging](../scripts/rules/spell-resolution.js#L191-L216)
+
+Cast Force 4 Mana Bolt with one success against two resistance successes. Chat says “Target resisted the spell.” The target still gains **6 Physical boxes**. The comparison returns zero net successes, then the handler stages the base Serious damage unconditionally. A tie also has zero net successes but legitimately gets minimum effect.
+
+**Regression check** — gate damage on the effect result. Test a loss, tie, win and zero-success cast. Only a tie or win can damage the target. Drain still follows all four attempts.
+
+### B02 The target write can bypass Drain
+
+[Target update and Drain](../scripts/actor/actor-sheet.js#L2823-L2887) · [Error handling](../scripts/actor/actor-sheet.js#L2921-L2924)
+
+Resolve a successful Mana Bolt, then cancel the Drain dialog. The target keeps six boxes and the caster has no recorded outstanding Drain. If the target update rejects instead, the outer catch ends the cast before a Drain prompt appears. Rejection was simulated, including the case a player cannot update another actor.
+
+**Regression check** — after the casting roll, resolve or visibly queue exactly one Drain obligation even when target application fails, is deferred to the GM, or the dialog closes. Retrying either step must never reapply the other.
+
+### B03 Resistance can throw on spirits and critters
+
+[Pool lookup](../scripts/actor/actor-sheet.js#L2004-L2038) · [Target dialog](../scripts/actor/actor-sheet.js#L2790-L2801) · [Actor shapes](../scripts/data-models.js#L177-L203) · [Damage writer](../scripts/actor/actor-sheet-helpers.js#L202-L211)
+
+Open resistance for a spirit with Willpower 4. Its model has attributes and a single health track but no `pools`. Reading `poolData.karma` throws before the dialog opens. Critters have the same shape. Even after a pool fallback, the damage writer requires two tracks.
+
+**Regression check** — use an empty pool list when appropriate, resolve the supported track or show a manual outcome, and keep the caster’s Drain step. Cover both spirit forms and a critter.
+
+### B04 Pool dice can be spent on unrelated tests and above legal limits
+
+[Pool choices and caps](../scripts/actor/actor-sheet.js#L2004-L2080) · [Spending](../scripts/actor/actor-sheet.js#L2440-L2496) · [SR2 pools](../RULES.md#dice-pools-details)
+
+Refresh a runner with Quickness and Intelligence 4, no deck and no rig. Both specialist pools fill to 4. A two-die Etiquette roll accepted two Hacking and four Control dice, giving **eight dice**. Separately, the same size test accepted five [Karma dice](../RULES.md#buy-additional-dice) instead of two. Conjuring accepted Magic Pool dice. A Magic 3 caster added six Magic Pool dice to Force 4. The general picker ignores its context, Hacking alone has a default cap, and the casting and Conjuring callers supply no suitable limits.
+
+**Regression check** — validate at display and roll time. Conjuring excludes Magic, Spell Success caps it at effective Magic, Drain may use its remaining allocation, and Control, eligible Hacking and purchased Karma dice cap at base dice. Keep manual bonus dice separate.
+
+### B05 Rapid purchases can debit only once
+
+[Item Browser purchase](../scripts/item-browser.js#L480-L530)
+
+With ¥3,000, start two ¥2,000 purchases before the first balance update resolves. Both read ¥3,000 and write ¥1,000. Both create an item. The final state is two items and ¥1,000.
+
+**Regression check** — serialize purchases against the payer and recheck the live balance. Hold the first write open and submit again. Expect one item and ¥1,000. Test a failed creation and a second buyer window as well.
+
+### B06 A follower purchase can disappear from the leader’s budget
+
+[Buyer selection](../scripts/item-browser.js#L692-L752) · [Purchase branch](../scripts/item-browser.js#L498-L530) · [Budget inputs](../scripts/sr2-rules.js#L236-L266)
+
+Link a follower to a leader in creation with ¥10,000. Buy a ¥2,000 gear item from the follower’s Item Browser. The buyer resolves to the leader, the item goes on the follower, and the leader’s creation budget still shows ¥10,000. Creation skips the cash write and recalculates from the leader’s items alone.
+
+**Regression check** — record which purchases the leader funded. Expect ¥8,000 remaining after reopening both sheets, without also charging for unrelated gear the follower already owned.
+
+### B07 Import silently drops specialist data and changes totals
+
+[Import mapping](../scripts/character-importer-helpers.js#L311-L383) · [Item builder](../scripts/character-importer-helpers.js#L756-L831) · [Derived Essence](../scripts/actor/actor.js#L74-L83)
+
+The [sample character](../examples/Troll%20Mage.json) identifies Wolf, but import puts the totem in biography text without a selected totem item. In a copy with Essence 4.4, spent Karma 4, cyberware and a focus, item construction ignored both separate collections, spent Karma became zero, and first preparation reset Essence to 6. Separate decks, vehicles and drones also have no creation pass.
+
+**Regression check** — compare pre-import, prepared and reopened sheets. Preserve supported items, ties to their owner, and spent values. Report unsupported records before claiming success. Reconcile base bonuses with installed items so effects apply once.
+
+## Other reproducible defects
+
+### B08 Skill hotbar macros throw before rolling
+
+[Macro dispatch](../scripts/actions/item-actions.js#L30-L45) · [Skill handler](../scripts/actor/actor-sheet.js#L1737-L1754)
+
+Dispatch an owned Etiquette skill through `sr2ExecuteActorItemAction` with the real sheet. The synthetic event supplies a dataset but no DOM `closest` method. The skill handler calls it unconditionally and throws. The sheet button has a real element.
+
+**Regression check** — make the form lookup optional outside a sheet. Exercise base, concentration and specialization with the real handler, including an unsaved allocation from a real form.
+
+### B09 The catalog and specialist pool checks disagree
+
+[Visibility](../scripts/actor/actor-sheet.js#L581-L592) · [Pool math](../scripts/actor/actor.js#L174-L189) · [Rig lookup](../scripts/actor/actor.js#L274-L295) · [Rig catalog](../data/cyberware.json#L2468-L2492)
+
+With natural Reaction 4, installing the catalog’s **Vehicle Ctrl Rig 2** hides Control because the sheet looks for “control rig”. The generic bonuses still change physical initiative to `3d6+8`. Spelling out “Control Rig” on an otherwise identical rating 2 item showed Control but counted the bonus twice, giving **12**. Hacking looks for cyberware named “cyberdeck” while a real deck is a separate actor. With Computer 5, Reaction 4 and a separate Response Increase 2 deck, the row stayed hidden and the maximum stayed 9.
+
+**Regression check** — use explicit active equipment and operating mode. Expect physical `1d6+4`, rigged `3d6+8` with Control 8, and standard Matrix Hacking 13 in those respective examples. Check uninstall, deck switch and unrelated reflex boosts.
+
+### B10 Direct persona edits skip the allocation check
+
+[Field names](../templates/actor/cyberdeck-sheet.html#L80-L92) · [Change handler](../scripts/actor/cyberdeck-sheet.js#L183-L210)
+
+Set MPCP to 2 and type 9 in `system.personaPrograms.body`. The over-escaped pattern fails to match the template name. The handler returns without clamping the input or issuing its update. The MPCP change handler is a separate path. The inputs and defaults also permit zero where [each rating starts at one](../RULES.md#cyberprograms-core-rules).
+
+**Regression check** — exercise all four actual field names, enforce a sum at most six with four positive ratings, and surface impossible configurations. Verify the saved form after reopening.
+
+### B11 A utility can run over active memory capacity
+
+[Memory totals](../scripts/actor/cyberdeck-sheet.js#L50-L73) · [Toggle](../scripts/actor/cyberdeck-sheet.js#L310-L339) · [Rating edit](../scripts/actor/cyberdeck-sheet.js#L345-L364)
+
+Load and activate a rating 3 utility with multiplier 2 on a deck with 10 Mp. Both flags became true and available memory was **−8 Mp**. The handler checks whether a program is loaded but never checks the projected total.
+
+**Regression check** — reject the 18 Mp load, accept exactly 18 Mp on a larger deck, and check rerating, duplicate copies, unload and storage capacity.
+
+### B12 Wounds and natural Reaction are lost in initiative
+
+[Actor preparation](../scripts/actor/actor.js#L120-L125) · [Initiative](../scripts/actor/actor.js#L412-L425) · [Tie inputs](../scripts/combat/sr2-combat.js#L59-L70)
+
+A Reaction 4 character with six Physical boxes still rolls `1d6+4` instead of `1d6+1`. In a phase-15 tie between natural 4 boosted to 6 and natural 6, both recorded natural Reaction as 6. Sorting by ID then put the slower natural runner first.
+
+**Regression check** — preserve natural Reaction separately. Apply injury before initiative and prevent actions when effective Reaction reaches zero. Reverse actor IDs and expect the same natural winner.
+
+### B13 Delaying can move an action earlier and refill its dice twice
+
+[Delay transition](../scripts/combat/sr2-combat.js#L275-L301) · [Refresh hook](../scripts/hooks/pool-auto-refresh.js#L21-L36)
+
+During phase 15, the delay helper accepted a combatant due on 5 and moved them to 12. It compares the requested phase to the encounter maximum instead of checking eligibility. Separately, the refresh hook refilled a delayed actor’s Combat Pool from 1 to 6 when their intervention triggered. These are callable combat paths. No player-facing delay button was found.
+
+**Regression check** — allow only an eligible action to move later, refresh once on declaration, break delay on a pool spend and preserve an unspent delay across turns.
+
+### B14 Focus dice reset between casts in one action
+
+[Focus construction](../scripts/actor/actor-sheet.js#L2728-L2772) · [Drain remainder](../scripts/actor/actor-sheet.js#L2849-L2874)
+
+Equip a rating 2 specific focus linked to Mana Bolt. Spend both dice on the cast. Drain correctly gets zero. Resolve a second spell in the same action, as when handling stacked spells through separate rolls. Before any refresh the dialog offers both dice again. The remainder lives only inside one call. The same pattern applies to category foci.
+
+**Regression check** — persist spend by focus and action, including across sheet reopen. A different spell must still reject that specific focus. Refill only at the proper refresh.
+
+### B15 Heal and Treat silently avoid wound-dependent Drain
+
+[Spell catalog](../data/spells.json) · [Drain parser](../scripts/rules/spellcasting.js#L149-L167) · [Level extraction](../scripts/actor/actor-sheet-helpers.js#L43-L49) · [Casting](../scripts/actor/actor-sheet.js#L2710-L2726)
+
+Use the catalog’s Force 6 Heal or Treat on a target with Essence 3 and a Serious wound. Both defaulted to casting TN 4 instead of 7 and 5. The formula `(F/2)(Wound Level)` fell back to Drain TN 4 and an empty level. Zero resistance successes applied no Drain.
+
+**Regression check** — resolve the target expression and obtain the relevant wound level. Verify TN 3 and Serious Drain before staging. If a special code lacks inputs, ask the table to resolve it explicitly.
+
+### B16 Physical adepts can cast through alternate controls
+
+[Quick Actions](../scripts/quick-actions.js#L198-L219) · [Cast checks](../scripts/actor/actor-sheet.js#L2685-L2701) · [Skill checks](../scripts/actions/skill-roll.js#L39-L49)
+
+Give a physical adept a Sorcery skill and an owned spell, as can happen when changing path or importing. The cast handler opens both Spell Success and Drain because it tests Magic and Sorcery only. The normal magic tab hiding spells does not protect the underlying action.
+
+**Regression check** — reject casting and Conjuring in shared action validation. Preserve Sorcery for astral combat when the adept has Astral Perception.
+
+### B17 Failed rolls still spend pool dice
+
+[Debit](../scripts/actor/actor-sheet.js#L2486-L2497) · [Roll and catch](../scripts/actor/actor-sheet.js#L2529-L2567)
+
+Select a pool die and make `rollDice` reject before producing a result. The dialog reports no roll but the pool is lower by one. This differs from rolling normally and scoring zero successes, which should consume dice.
+
+**Regression check** — commit the debit once with a completed roll or reconcile the failed attempt without overwriting another spend. Test failure, retry and a concurrent dialog.
+
+### B18 Two rolls can use the same pool dice
+
+[Balance check and debit](../scripts/actor/actor-sheet.js#L2455-L2497)
+
+Open two Force 4 casting dialogs with six Magic Pool dice available. Request five dice in each. Hold the first actor update open until the second is submitted. Both checked the same starting balance and rolled **nine dice each**. Both wrote one remaining die. The live check protects against a completed earlier spend, but misses a pending one.
+
+**Regression check** — serialize the check and debit for an actor. Repeat with overlapping submissions and confirm the second roll can only use the one remaining die or asks for a new allocation. Test two clients as well as two dialogs.
+
+### B19 An explicit zero Magic rating rebounds to full
+
+[Magic initialization](../scripts/actor/actor.js#L127-L145) · [Priority defaults](../scripts/hooks/priority-bootstrap.js#L32-L56) · [Magic loss](../RULES.md#magicians-and-damage-magic-loss)
+
+Start with a finalized awakened actor, Essence 6, Magic 1, Sorcery and an owned spell. Set Magic to zero while leaving the path unchanged, then prepare derived data. Magic and effective Magic both returned to **6** and the cast handler proceeded to Drain. The actor treats every zero as a new character awaiting initialization.
+
+**Regression check** — initialize new magicians once. Preserve an explicit zero on an established actor through preparation, import and reopen. Check loss of the last point with and without a focus, and verify spellcasting and adept powers follow the resulting rating.
+
+## Rules and policy decisions
+
+- [Karma](../RULES.md#karma-pool-how-it-works) rounds the earned tenth up. The [implementation](../scripts/sr2-rules.js#L289-L298) and [tests](../tests/scripts/sr2-rules.test.js#L302) award only full tens. Decide which rule applies before migrating balances.
+- [Creation tests](../tests/e2e/character-creation-flow.test.js#L741-L838) explicitly permit overspent points and preserving a larger existing cash balance. Record those as table policy or add a strict option. They are separate from B05 and B06.
+- [Damage application](../scripts/actor/actor-sheet-helpers.js#L202-L236) carries excess Stun into Physical but clamps Physical at ten. A character at nine taking three ends at ten with no overflow record. Track the extra two externally until [overflow](../RULES.md#overflow-and-death-edge-cases) is modeled.
+- [The manifest](../system.json#L6-L10) targets Foundry 14. Older v11/v13 setup notes and a separate Initiative Tracker shortcut do not describe the current release. Use a disposable v14 world for follow-up testing.

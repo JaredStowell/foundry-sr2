@@ -4,7 +4,7 @@ A game system for playing Shadowrun, Second Edition (SR2) in Foundry Virtual Tab
 
 ## Compatibility
 
-- **Foundry VTT**: Version 11+ (verified on v13)
+- **Foundry VTT**: Version 14 (the manifest lists 14.361 as verified)
 - **System ID**: `shadowrun2e`
 
 ## Installation
@@ -36,20 +36,23 @@ A game system for playing Shadowrun, Second Edition (SR2) in Foundry Virtual Tab
 
 - SR2 d6 success tests with Target Numbers (Rule of One, Rule of Six)
 - Skills with Concentrations/Specializations; roll Base/Concentration/Specialization ratings
-- Dice pools (Combat, Magic, Hacking, Control, Astral) with spend/refresh tracking
+- Dice pool counters with spend and refresh controls. Check [Hacking](docs/player-capabilities/decker.md) and [Control](docs/player-capabilities/rigger.md) eligibility manually.
 - Spell casting with Force and Drain resistance
 - Cyberware/bioware installation with Essence and Bio Index tracking
 
 ### Tools & Data
 
 - Item Browser for adding cyberware, bioware, spells, adept powers, totems, weapons, armor, and gear
-- Initiative Tracker (token controls button or `Ctrl+I`) with multi-phase SR2 turn order
+- Multi-phase SR2 turn order in Foundry Combat
 - System Settings → **Import System Data** to rebuild compendiums from `data/*.json`
 - Included compendiums: skills, gear, cyberware, bioware, spells, adept powers, programs, VR programs, totems, cyberdecks, vehicles, drones
 
 ## Documentation
 
-- Rules reference: `RULES.md`
+- [Player capability guides](docs/player-capabilities/README.md) for every runner and 25 roles
+- [Prioritized gaps and acceptance checks](docs/player-capabilities/gaps.md)
+- [Gameplay bug review](docs/code-review.md)
+- [Rules reference](RULES.md)
 
 ## Support
 
