@@ -395,6 +395,87 @@ describe("SR2ActorSheet action flows", () => {
     expect(ChatMessage.create).toHaveBeenCalled();
   });
 
+  it.each([
+    ["resisted", 1, 2, 0],
+    ["minimum effect", 2, 2, 6],
+    ["successful", 3, 1, 10],
+    ["no casting successes", 0, 0, 0],
+    ["target save rejected", 3, 1, 0],
+    ["drain canceled", 2, 2, 6],
+    ["drain save canceled", 2, 2, 6],
+    ["resistance canceled", 2, 0, 0],
+    ["target changed", 2, 0, 0],
+  ])("resolves one Drain step after a cast (%s)", async (scenario, cast, resistance, damage) => {
+    const Sheet = await loadSheetClass();
+    const spell = {
+      id: "bolt",
+      type: "spell",
+      name: "Manabolt",
+      system: { force: 4, class: "C", type: "M", damage: "S", drain: "[(F/2)+1]M" },
+    };
+    const makeActor = (id, items) =>
+      createUpdatableEntity({
+        id,
+        name: id,
+        items: createItemCollection(items),
+        system: {
+          attributes: { magic: { value: 6 }, willpower: { value: 5 } },
+          health: { physical: { value: 0, max: 10 }, stun: { value: 0, max: 10 } },
+        },
+      });
+    const caster = makeActor("caster", [spell]);
+    const target = makeActor("target", []);
+    const token = { actor: target };
+    game.user.targets = new Set([token]);
+    const sheet = Object.create(Sheet.prototype);
+    sheet.actor = caster;
+    sheet._getHighestSorcerySkill = () => 6;
+    if (scenario === "target save rejected")
+      target.update.mockRejectedValueOnce(new Error("permission denied"));
+    if (scenario === "drain save canceled") caster.update.mockResolvedValueOnce(undefined);
+    sheet._showTargetNumberDialog = vi.fn(async (dice, title, type) => {
+      if (type === "spell") return { rolled: true, rollResult: { successes: cast } };
+      if (type === "spell-resistance") {
+        if (scenario === "resistance canceled") return { rolled: false };
+        if (scenario === "target changed") token.actor = caster;
+        return { rolled: true, rollResult: { successes: resistance } };
+      }
+      return { rolled: scenario !== "drain canceled", rollResult: { successes: 0 } };
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await sheet._onSpellCast(buildEvent({ itemId: spell.id }));
+    } finally {
+      warn.mockRestore();
+    }
+    expect(
+      sheet._showTargetNumberDialog.mock.calls.filter((args) => args[2] === "drain"),
+    ).toHaveLength(1);
+    expect(target.system.health.physical.value).toBe(damage);
+    expect(target.update.mock.calls.length).toBeLessThanOrEqual(1);
+    expect(caster.system.health.physical.value).toBe(0);
+    expect(caster.system.health.stun.value).toBe(scenario.startsWith("drain ") ? 0 : 3);
+    const message = ChatMessage.create.mock.calls[0]?.[0];
+    const summary = message?.flags.shadowrun2e.action.outcome;
+    if (scenario === "drain canceled") {
+      expect(caster.update).not.toHaveBeenCalled();
+      expect(summary).toContain("Drain Pending");
+      expect(summary).toContain("5 Willpower dice vs TN 3, Force 4, base M");
+    }
+    if (scenario === "resisted") {
+      expect(summary).toContain("Target resisted");
+      expect(message.content).not.toContain("Combat Spell Damage");
+      expect(target.update).not.toHaveBeenCalled();
+    }
+    if (
+      scenario === "target save rejected" ||
+      scenario === "drain save canceled" ||
+      scenario === "target changed"
+    )
+      expect(summary).toContain("update unconfirmed");
+    if (scenario === "resistance canceled") expect(summary).toContain("Target resolution pending");
+  });
+
   it("skips resistance rolls for spells whose explicit target metadata is not resisted", async () => {
     const SR2ActorSheet = await loadSheetClass();
 

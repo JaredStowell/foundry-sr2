@@ -2589,6 +2589,7 @@ export class SR2ActorSheet extends ActorSheet {
       const spellClassLabel = spellClass ? SR2_SPELL_CLASS_LABELS[spellClass] || spellClass : "";
 
       const targets = Array.from(game.user?.targets ?? []);
+      const targetActor = targets.length === 1 ? targets[0]?.actor : null;
       const resistAttributeKey = sr2GetSpellResistanceAttributeKey(spell);
       const casterWoundModifier = sr2GetInjuryModifiers({
         physicalBoxes: this.actor.system?.health?.physical?.value,
@@ -2596,7 +2597,6 @@ export class SR2ActorSheet extends ActorSheet {
       }).targetNumber;
       let defaultCastTargetNumber = 4;
       if (targets.length === 1 && resistAttributeKey) {
-        const targetActor = targets[0]?.actor;
         const resistAttributeValue = Number(
           targetActor?.system?.attributes?.[resistAttributeKey]?.value,
         );
@@ -2658,62 +2658,74 @@ export class SR2ActorSheet extends ActorSheet {
       let combatSpellDamage = null;
       let combatSpellApplied = false;
 
-      if (targets.length === 1 && resistAttributeKey && casterSuccesses > 0) {
-        const targetActor = targets[0]?.actor || null;
-        const targetAttributeValue =
-          Number(targetActor?.system?.attributes?.[resistAttributeKey]?.value) || 0;
-        const resistanceTest = sr2PrepareSpellResistanceTest({
-          spellType: spell.system?.type,
-          spellForce: force,
-          targetAttributeValue,
-        });
+      // Once the cast has rolled, a missing target or denied write cannot skip Drain.
+      const hasResistance = Boolean(targetActor && resistAttributeKey && casterSuccesses > 0);
+      try {
+        if (hasResistance) {
+          if (targets[0].actor !== targetActor) throw new Error("The targeted token changed");
+          const targetAttributeValue =
+            Number(targetActor?.system?.attributes?.[resistAttributeKey]?.value) || 0;
+          const resistanceTest = sr2PrepareSpellResistanceTest({
+            spellType: spell.system?.type,
+            spellForce: force,
+            targetAttributeValue,
+          });
 
-        if (targetActor && resistanceTest.dicePool > 0) {
-          const resistanceResult = await this._showTargetNumberDialog(
-            resistanceTest.dicePool,
-            `${targetActor.name} Spell Resistance vs ${spell.name}`,
-            "spell-resistance",
-            resistanceTest.targetNumber,
-            null,
-            {
-              rollActor: targetActor,
-              allowedPoolKeys: ["spell", "karma"],
-            },
-          );
+          if (targetActor && resistanceTest.dicePool > 0) {
+            const resistanceResult = await this._showTargetNumberDialog(
+              resistanceTest.dicePool,
+              `${targetActor.name} Spell Resistance vs ${spell.name}`,
+              "spell-resistance",
+              resistanceTest.targetNumber,
+              null,
+              {
+                rollActor: targetActor,
+                allowedPoolKeys: ["spell", "karma"],
+              },
+            );
 
-          if (resistanceResult?.rolled) {
-            spellResolution = sr2SummarizeSpellEffectResolution({
-              casterSuccesses,
-              targetSuccesses: Number(resistanceResult.rollResult?.successes) || 0,
-              resisted: true,
-              spellType: spell.system?.type,
-            });
-
-            if (spellClass === "C") {
-              const explicitDamage = String(spell.system?.damage || "")
-                .trim()
-                .toUpperCase();
-              const baseSpellDamageLevel = sr2InferCombatSpellDamageLevelFromName(spell.name, {
-                fallback: explicitDamage || sr2InferSpellDamageLevelFromDrain(spell.system?.drain),
+            if (resistanceResult?.rolled) {
+              spellResolution = sr2SummarizeSpellEffectResolution({
+                casterSuccesses,
+                targetSuccesses: Number(resistanceResult.rollResult?.successes) || 0,
+                resisted: true,
+                spellType: spell.system?.type,
               });
-              combatSpellDamage = sr2SummarizeCombatSpellDamage({
-                baseDamageLevel: baseSpellDamageLevel,
-                netSuccesses: spellResolution.netSuccesses,
-                minimumEffect: spellResolution.minimumEffect,
-              });
-              if (combatSpellDamage.finalDamageLevel && combatSpellDamage.boxes > 0) {
-                const combatSpellDamageType = /stun/i.test(String(spell.name || ""))
-                  ? "stun"
-                  : "physical";
-                combatSpellApplied = await sr2ApplyDamageToActor(
-                  targetActor,
-                  combatSpellDamageType,
-                  combatSpellDamage.boxes,
-                );
+
+              if (spellClass === "C" && (spellResolution.minimumEffect || spellResolution.result === "success")) {
+                const explicitDamage = String(spell.system?.damage || "")
+                  .trim()
+                  .toUpperCase();
+                const baseSpellDamageLevel = sr2InferCombatSpellDamageLevelFromName(spell.name, {
+                  fallback: explicitDamage || sr2InferSpellDamageLevelFromDrain(spell.system?.drain),
+                });
+                combatSpellDamage = sr2SummarizeCombatSpellDamage({
+                  baseDamageLevel: baseSpellDamageLevel,
+                  netSuccesses: spellResolution.netSuccesses,
+                  minimumEffect: spellResolution.minimumEffect,
+                });
+                if (combatSpellDamage.finalDamageLevel && combatSpellDamage.boxes > 0) {
+                  const combatSpellDamageType = /stun/i.test(String(spell.name || ""))
+                    ? "stun"
+                    : "physical";
+                  if (targets[0].actor !== targetActor) throw new Error("The targeted token changed");
+                  combatSpellApplied = await sr2ApplyDamageToActor(
+                    targetActor,
+                    combatSpellDamageType,
+                    combatSpellDamage.boxes,
+                  );
+                }
               }
             }
           }
         }
+      } catch (error) {
+        console.warn("SR2E | Target resolution interrupted", error);
+      }
+      const targetPending = (hasResistance && !spellResolution) ||
+        (combatSpellDamage?.boxes > 0 && !combatSpellApplied);
+      if (targetPending) {
+        ui.notifications.warn("Check the spell target with the GM. Continue with Drain.");
       }
 
       // Calculate drain
@@ -2722,7 +2734,8 @@ export class SR2ActorSheet extends ActorSheet {
         modifiedForce: sr2ComputeDrainValueFromCode(spell.system.drain, force),
         criticalMisfire: Boolean(misfireDrainMod),
       });
-      const drainPool = Number(this.actor.system.attributes.willpower.value) || 0;
+      const drainPool = Number(this.actor.system.attributes?.willpower?.value) || 0;
+      const baseDrainLevel = sr2InferSpellDamageLevelFromDrain(spell.system.drain) || "";
 
       // Show TN selection dialog and roll drain resistance
       const drainTitle = `Drain Resistance for ${spell.name}`;
@@ -2742,60 +2755,76 @@ export class SR2ActorSheet extends ActorSheet {
         };
       });
 
-      const drainResult = await this._showTargetNumberDialog(
-        drainPool,
-        drainTitle,
-        "drain",
-        drainValue,
-        null,
-        {
-          baseSkillName: "Sorcery",
-          additionalPools: remainingFocusPools,
-        },
-      );
-      if (!drainResult?.rolled) return;
-
-      const drainResolution = sr2SummarizeDrainApplication({
-        baseDrainLevel: sr2InferSpellDamageLevelFromDrain(spell.system.drain) || "",
-        modifiedForce: sr2ComputeDrainValueFromCode(spell.system.drain, force),
-        criticalMisfire: Boolean(misfireDrainMod),
-        resistanceSuccesses: Number(drainResult?.rollResult?.successes) || 0,
-        spellForce: force,
-        casterMagic: magicRating,
-      });
-      if (drainResolution.applied && drainResolution.boxes > 0) {
-        await sr2ApplyDamageToActor(this.actor, drainResolution.damageType, drainResolution.boxes);
+      let drainResult;
+      try {
+        drainResult = await this._showTargetNumberDialog(
+          drainPool,
+          drainTitle,
+          "drain",
+          drainValue,
+          null,
+          {
+            baseSkillName: "Sorcery",
+            additionalPools: remainingFocusPools,
+          },
+        );
+      } catch (error) {
+        console.warn("SR2E | Drain roll interrupted", error);
+      }
+      let drainText = "No Drain";
+      let drainPending = !drainResult?.rolled;
+      if (drainPending) {
+        const remaining = remainingFocusPools.reduce((sum, pool) => sum + pool.current, 0);
+        drainText = `Pending · ${drainPool} Willpower dice vs TN ${drainValue}, Force ${force}` +
+          (baseDrainLevel ? `, base ${baseDrainLevel}` : "") +
+          (remaining ? `, ${remaining} focus dice available` : "");
+        ui.notifications.warn("Drain is still pending. Resolve it separately without recasting.");
+      } else {
+        const drain = sr2SummarizeDrainApplication({
+          baseDrainLevel,
+          modifiedForce: sr2ComputeDrainValueFromCode(spell.system.drain, force),
+          criticalMisfire: Boolean(misfireDrainMod),
+          resistanceSuccesses: Number(drainResult.rollResult?.successes) || 0,
+          spellForce: force,
+          casterMagic: magicRating,
+        });
+        if (drain.applied && drain.boxes > 0) {
+          let saved = false;
+          try {
+            saved = await sr2ApplyDamageToActor(this.actor, drain.damageType, drain.boxes);
+          } catch (error) {
+            console.warn("SR2E | Drain damage unconfirmed", error);
+          }
+          drainPending = !saved;
+          if (drainPending) ui.notifications.warn("Check the caster's condition before applying Drain manually.");
+          drainText = `${drain.finalLevel} ${drain.damageType === "physical" ? "Physical" : "Stun"} (${drain.boxes} boxes)${saved ? "" : " · update unconfirmed"}`;
+        }
       }
 
-      if (spellResolution) {
-        const targetActor = targets[0]?.actor || null;
-        const combatDamageText = combatSpellDamage?.finalDamageLevel
-          ? `<p><strong>Combat Spell Damage:</strong> ${combatSpellDamage.finalDamageLevel} (${combatSpellDamage.boxes} boxes)${combatSpellApplied ? "" : " (not applied)"}</p>`
+      if (spellResolution || targetPending || drainPending) {
+        const damageText = combatSpellDamage?.finalDamageLevel
+          ? `${combatSpellDamage.finalDamageLevel} (${combatSpellDamage.boxes} boxes)${combatSpellApplied ? "" : " · update unconfirmed"}`
           : "";
-        const effectText =
-          spellResolution.result === "resisted"
+        const effectText = !spellResolution
+          ? (targetPending ? "Target resolution pending." : "")
+          : spellResolution.result === "resisted"
             ? "Target resisted the spell."
             : spellResolution.minimumEffect
-              ? "Target resists, but the spell takes minimum effect."
-              : spellResolution.result === "success"
-                ? `Spell takes effect with ${spellResolution.netSuccesses} net successes.`
-                : "Spell miscast.";
-
+              ? "The spell takes minimum effect."
+              : `Spell takes effect with ${spellResolution.netSuccesses} net successes.`;
+        const outcome = [effectText, damageText, `Drain ${drainText}`].filter(Boolean).join(" · ");
+        const escape = foundry.utils.escapeHTML ?? ((text) => String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;"));
         await ChatMessage.create(sr2ApplyMessageMode({
-          flags: sr2ActionFlags(this.actor, `${spell.name} · ${targetActor?.name ?? "Spell"}`, effectText),
+          flags: sr2ActionFlags(this.actor, targetActor ? `${spell.name} · ${targetActor.name}` : spell.name, outcome),
           user: game.user.id,
           speaker: ChatMessage.getSpeaker({ actor: this.actor }),
           content: `
             <div class="sr2-combat-resolution">
-              <h3>Spell Resolution: ${spell.name}</h3>
-              ${targetActor ? `<p><strong>Target:</strong> ${targetActor.name}</p>` : ""}
-              <p><strong>Effect:</strong> ${effectText}</p>
-              ${combatDamageText}
-              <p><strong>Drain:</strong> ${
-                drainResolution.applied && drainResolution.finalLevel
-                  ? `${drainResolution.finalLevel} ${drainResolution.damageType === "physical" ? "Physical" : "Stun"} (${drainResolution.boxes} boxes)`
-                  : "No Drain"
-              }</p>
+              <h3>Spell Resolution: ${escape(spell.name)}</h3>
+              ${targetActor ? `<p><strong>Target:</strong> ${escape(targetActor.name)}</p>` : ""}
+              ${effectText ? `<p><strong>Effect:</strong> ${effectText}</p>` : ""}
+              ${damageText ? `<p><strong>Combat Spell Damage:</strong> ${damageText}</p>` : ""}
+              <p><strong>Drain:</strong> ${drainText}</p>
             </div>
           `,
         }));
