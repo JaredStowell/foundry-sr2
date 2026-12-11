@@ -1,3 +1,5 @@
+import { sr2ComputeKarmaPoolBonusFromEarned, sr2SkillInferAllocatedRating } from "./sr2-rules.js";
+
 const SR2TypeDataModel = globalThis.foundry?.abstract?.TypeDataModel ?? class {};
 
 function sr2Clone(value) {
@@ -371,14 +373,37 @@ export const SR2_ITEM_SYSTEM_DEFAULTS = {
 class SR2CharacterDataModel extends SR2TemplateBackedDataModel {
   static DEFAULT_SYSTEM = SR2_ACTOR_SYSTEM_DEFAULTS.character;
   static HTML_FIELDS = ["biography"];
+
+  static migrateData(source, options = {}) {
+    // A delta omits most fields by design. Only infer missing fields on full
+    // records, while we can still distinguish absent values from defaults.
+    if (!options.partial) {
+      const pool = source.pools?.karma;
+      if (pool && !Object.hasOwn(pool, "base") && Number(pool.total) > 0) {
+        const base =
+          Math.floor(Number(pool.total)) - sr2ComputeKarmaPoolBonusFromEarned(source.karma?.earned);
+        if (Number.isFinite(base) && base > 0) pool.base = base;
+      }
+      const resources = source.resources;
+      if (resources?.lifestyle && !Object.hasOwn(resources, "lifestyles")) {
+        resources.lifestyles = [
+          {
+            type: resources.lifestyle,
+            months: Math.max(1, parseInt(source.creation?.lifestyleMonths, 10) || 1),
+          },
+        ];
+      }
+    }
+    return super.migrateData?.(source, options) ?? source;
+  }
 }
 
-class SR2ContactDataModel extends SR2TemplateBackedDataModel {
+class SR2ContactDataModel extends SR2CharacterDataModel {
   static DEFAULT_SYSTEM = SR2_ACTOR_SYSTEM_DEFAULTS.contact;
   static HTML_FIELDS = ["biography"];
 }
 
-class SR2FollowerDataModel extends SR2TemplateBackedDataModel {
+class SR2FollowerDataModel extends SR2CharacterDataModel {
   static DEFAULT_SYSTEM = SR2_ACTOR_SYSTEM_DEFAULTS.follower;
   static HTML_FIELDS = ["biography"];
 }
@@ -411,6 +436,24 @@ class SR2ICDataModel extends SR2TemplateBackedDataModel {
 class SR2SkillDataModel extends SR2TemplateBackedDataModel {
   static DEFAULT_SYSTEM = SR2_ITEM_SYSTEM_DEFAULTS.skill;
   static HTML_FIELDS = ["description"];
+
+  static migrateData(source, options = {}) {
+    if (
+      !options.partial &&
+      !Object.hasOwn(source, "allocatedRating") &&
+      ["baseRating", "concentrationRating", "specializationRating", "rating"].some(
+        (key) => Number(source[key]) > 0,
+      )
+    ) {
+      const rating = sr2SkillInferAllocatedRating(source);
+      if (rating > 0) {
+        source.allocatedRating = rating;
+        if (!source.concentration && !source.specialization && !Object.hasOwn(source, "baseRating"))
+          source.baseRating = rating;
+      }
+    }
+    return super.migrateData?.(source, options) ?? source;
+  }
 }
 
 class SR2WeaponDataModel extends SR2TemplateBackedDataModel {

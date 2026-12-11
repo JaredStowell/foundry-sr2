@@ -155,6 +155,27 @@ describe("actor-sheet helper damage parsing and staging", () => {
 });
 
 describe("actor-sheet helper damage application", () => {
+  function apply(changes) {
+    for (const [key, value] of Object.entries(changes)) foundry.utils.setProperty(this, key, value);
+    return this;
+  }
+
+  it.each(["critter", "spirit"])("supports the single health track of a %s", async type => {
+    const actor = { type, system: { health: { value: 6, max: 10 } }, update: vi.fn(apply) };
+    expect(await sr2ApplyDamageToActor(actor, "stun", 5)).toBe(true);
+    expect(actor.system.health).toEqual({ value: 10, max: 10 });
+  });
+
+  it("keeps failed damage separate from confirmed consecutive edits", async () => {
+    const actor = {
+      system: { health: { physical: { value: 0 }, stun: { value: 0 } } },
+      update: vi.fn(apply).mockResolvedValueOnce(undefined),
+    };
+    const results = await Promise.all([5, 2, 3].map(n => sr2ApplyDamageToActor(actor, "stun", n)));
+    expect(results).toEqual([false, true, true]);
+    expect(actor.system.health.stun.value).toBe(5);
+  });
+
   it("applies physical damage directly", async () => {
     const actor = {
       system: {
@@ -163,7 +184,7 @@ describe("actor-sheet helper damage application", () => {
           stun: { value: 1, max: 10 },
         },
       },
-      update: vi.fn(async () => {}),
+      update: vi.fn(apply),
     };
 
     await expect(sr2ApplyDamageToActor(actor, "physical", 3)).resolves.toBe(true);
@@ -180,7 +201,7 @@ describe("actor-sheet helper damage application", () => {
           stun: { value: 9, max: 10 },
         },
       },
-      update: vi.fn(async () => {}),
+      update: vi.fn(apply),
     };
 
     await expect(sr2ApplyDamageToActor(actor, "stun", 3)).resolves.toBe(true);

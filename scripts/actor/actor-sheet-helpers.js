@@ -1,3 +1,4 @@
+import { sr2QueueActorEdit, sr2WriteValues } from "./document-writes.js";
 import { sr2ReadSkillRatings } from "../sr2-rules.js";
 
 let skillsDataCache = null;
@@ -202,39 +203,31 @@ export function sr2GetArmorRatings(actor) {
 }
 
 export async function sr2ApplyDamageToActor(actor, damageType, boxes) {
-  const type = String(damageType || "physical");
-  const amount = Number(boxes) || 0;
-  if (!actor || amount <= 0) return false;
+  const amount = Number(boxes);
+  if (!actor || !Number.isFinite(amount) || amount <= 0) return false;
 
-  const hasTwoTracks = actor?.system?.health?.physical && actor?.system?.health?.stun;
-  if (!hasTwoTracks) return false;
+  return sr2QueueActorEdit(actor, async () => {
+    const health = actor.system?.health;
+    if (!health) return false;
+    if (!health.physical || !health.stun) {
+      if (!["critter", "spirit"].includes(actor.type) || !Number.isFinite(Number(health.value)))
+        return false;
+      const value = Math.min(Number(health.max) || 10, Number(health.value) + amount);
+      return sr2WriteValues(actor, { "system.health.value": value }, "Damage");
+    }
 
-  const primary = type === "stun" ? "stun" : "physical";
-  const other = primary === "stun" ? "physical" : "stun";
-
-  const currentPrimary = Number(actor.system.health?.[primary]?.value) || 0;
-  const currentOther = Number(actor.system.health?.[other]?.value) || 0;
-  const maxPrimary = Number(actor.system.health?.[primary]?.max) || 10;
-  const maxOther = Number(actor.system.health?.[other]?.max) || 10;
-
-  let nextPrimary = currentPrimary + amount;
-  let carry = 0;
-
-  if (primary === "stun" && nextPrimary > maxPrimary) {
-    carry = nextPrimary - maxPrimary;
-    nextPrimary = maxPrimary;
-  }
-
-  const updateData = {
-    [`system.health.${primary}.value`]: Math.max(0, Math.min(maxPrimary, nextPrimary)),
-  };
-  if (carry > 0) {
-    const nextOther = Math.max(0, Math.min(maxOther, currentOther + carry));
-    updateData[`system.health.${other}.value`] = nextOther;
-  }
-
-  await actor.update(updateData);
-  return true;
+    const primary = damageType === "stun" ? "stun" : "physical";
+    const max = Number(health[primary].max) || 10;
+    const next = (Number(health[primary].value) || 0) + amount;
+    const changes = {
+      [`system.health.${primary}.value`]: Math.max(0, Math.min(max, next)),
+    };
+    if (primary === "stun" && next > max) {
+      const physical = (Number(health.physical.value) || 0) + next - max;
+      changes["system.health.physical.value"] = Math.max(0, Math.min(Number(health.physical.max) || 10, physical));
+    }
+    return sr2WriteValues(actor, changes, "Damage");
+  });
 }
 
 export function sr2GetWeaponSkillData(actor, weapon, options = {}) {

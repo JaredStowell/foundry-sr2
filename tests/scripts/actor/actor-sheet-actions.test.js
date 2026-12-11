@@ -28,6 +28,7 @@ function createUpdatableEntity(data) {
       for (const [path, value] of Object.entries(updateData || {})) {
         foundry.utils.setProperty(data, path, value);
       }
+      return data;
     }),
   };
 }

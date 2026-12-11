@@ -189,40 +189,15 @@ export class SR2ActorSheet extends ActorSheet {
     context.system.karma.earned = Math.max(0, Math.floor(Number(context.system.karma.earned) || 0));
     context.system.karma.spent = Math.max(0, Math.floor(Number(context.system.karma.spent) || 0));
 
-    // Ensure health data structure exists with defaults
-    if (!context.system.health) {
-      context.system.health = {
-        physical: { value: 0, max: 10 },
-        stun: { value: 0, max: 10 },
-      };
-    } else {
-      // Ensure physical health exists
-      if (!context.system.health.physical) {
-        context.system.health.physical = { value: 0, max: 10 };
-      } else {
-        // Ensure values are numbers, handle NaN, null, undefined
-        const physValue = context.system.health.physical.value;
-        const physMax = context.system.health.physical.max;
-
-        context.system.health.physical.value =
-          typeof physValue === "number" && !isNaN(physValue) ? physValue : 0;
-        context.system.health.physical.max =
-          typeof physMax === "number" && !isNaN(physMax) ? physMax : 10;
-      }
-
-      // Ensure stun health exists
-      if (!context.system.health.stun) {
-        context.system.health.stun = { value: 0, max: 10 };
-      } else {
-        // Ensure values are numbers, handle NaN, null, undefined
-        const stunValue = context.system.health.stun.value;
-        const stunMax = context.system.health.stun.max;
-
-        context.system.health.stun.value =
-          typeof stunValue === "number" && !isNaN(stunValue) ? stunValue : 0;
-        context.system.health.stun.max =
-          typeof stunMax === "number" && !isNaN(stunMax) ? stunMax : 10;
-      }
+    // Normalize the display copy only. Merely opening a legacy token must not
+    // write zeroes or create unrelated health tracks on the source document.
+    context.system.health ??= {};
+    for (const key of ["physical", "stun"]) {
+      const track = context.system.health[key] ??= {};
+      const value = Number(track.value);
+      const max = Number(track.max);
+      track.value = Number.isFinite(value) ? value : 0;
+      track.max = Number.isFinite(max) && max > 0 ? max : 10;
     }
 
     // Normalize lifestyles list (supports multiple lifestyles)
@@ -647,9 +622,6 @@ export class SR2ActorSheet extends ActorSheet {
       log.initialActor = this.actor.uuid;
       log.render(true);
     });
-
-    // Initialize health data if needed
-    this._initializeHealthData();
 
     // Set up actor update listener for external changes (once per sheet instance)
     if (!this._hasActorUpdateHook && globalThis.Hooks) {
@@ -3741,17 +3713,9 @@ export class SR2ActorSheet extends ActorSheet {
         throw new Error(`Actor ${damageType} health data not found`);
       }
 
-      const currentDamage = this.actor.system.health[damageType].value;
-
-      // Validate current damage value
-      if (typeof currentDamage !== "number" || isNaN(currentDamage)) {
-        console.warn(
-          `SR2E | Invalid current ${damageType} damage value: ${currentDamage}, defaulting to 0`,
-        );
-        // Set a default value and continue
-        await this.actor.update({
-          [`system.health.${damageType}.value`]: 0,
-        });
+      const currentDamage = Number(this.actor.system.health[damageType].value);
+      if (!Number.isFinite(currentDamage)) {
+        ui.notifications.warn("Check the existing damage value before editing it.");
         return;
       }
 
@@ -4069,67 +4033,6 @@ export class SR2ActorSheet extends ActorSheet {
     } catch (error) {
       console.error(`SR2E | Error clearing ${damageType} damage:`, error);
       ui.notifications.error(`Failed to clear ${damageType} damage: ${error.message}`);
-    }
-  }
-
-  /**
-   * Initialize health data structure if it doesn't exist or has invalid values
-   */
-  async _initializeHealthData() {
-    try {
-      const currentHealth = this.actor.system.health;
-      let needsUpdate = false;
-      const updateData = {};
-
-      // Check if health structure exists
-      if (!currentHealth) {
-        updateData["system.health"] = {
-          physical: { value: 0, max: 10 },
-          stun: { value: 0, max: 10 },
-        };
-        needsUpdate = true;
-      } else {
-        // Check physical health
-        if (!currentHealth.physical) {
-          updateData["system.health.physical"] = { value: 0, max: 10 };
-          needsUpdate = true;
-        } else {
-          if (
-            typeof currentHealth.physical.value !== "number" ||
-            isNaN(currentHealth.physical.value)
-          ) {
-            updateData["system.health.physical.value"] = 0;
-            needsUpdate = true;
-          }
-          if (typeof currentHealth.physical.max !== "number" || isNaN(currentHealth.physical.max)) {
-            updateData["system.health.physical.max"] = 10;
-            needsUpdate = true;
-          }
-        }
-
-        // Check stun health
-        if (!currentHealth.stun) {
-          updateData["system.health.stun"] = { value: 0, max: 10 };
-          needsUpdate = true;
-        } else {
-          if (typeof currentHealth.stun.value !== "number" || isNaN(currentHealth.stun.value)) {
-            updateData["system.health.stun.value"] = 0;
-            needsUpdate = true;
-          }
-          if (typeof currentHealth.stun.max !== "number" || isNaN(currentHealth.stun.max)) {
-            updateData["system.health.stun.max"] = 10;
-            needsUpdate = true;
-          }
-        }
-      }
-
-      // Apply updates if needed
-      if (needsUpdate) {
-        console.log("SR2E | Initializing health data structure:", updateData);
-        await this.actor.update(updateData);
-      }
-    } catch (error) {
-      console.error("SR2E | Error initializing health data:", error);
     }
   }
 

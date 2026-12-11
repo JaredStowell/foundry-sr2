@@ -32,7 +32,7 @@ Object.assign(globalThis, {
 
 // Install the same in-memory application classes the gallery uses before loading the sheets.
 const { preview, mergeObject, Collection, renderTemplate } = await import("./preview/runtime.js");
-const { SR2_ACTOR_SYSTEM_DEFAULTS: actors, SR2_ITEM_SYSTEM_DEFAULTS: items } =
+const { SR2_ACTOR_SYSTEM_DEFAULTS: actors, SR2_ITEM_SYSTEM_DEFAULTS: items, SR2_ACTOR_DATA_MODELS: models } =
   await import("../data-models.js");
 const { SR2Actor } = await import("../actor/actor.js");
 const { SR2ActorSheet } = await import("../actor/actor-sheet.js");
@@ -80,11 +80,12 @@ function computer(allocatedRating, baseRating = allocatedRating) {
 function runner(inventory = [], overrides = {}, type = "character") {
   const system = structuredClone(actors[type]);
   for (const attr of ["quickness", "intelligence", "willpower"]) system.attributes[attr].value = 4;
+  const migrated = models[type].migrateData(structuredClone(overrides));
   const actor = new SR2Actor({
     _id: type === "character" ? "runner" : type,
     name: "Example",
     type,
-    system: mergeObject(system, overrides),
+    system: mergeObject(system, migrated),
     items: inventory,
   });
   actor.prepareDerivedData();
@@ -262,6 +263,16 @@ async function checkRefresh() {
 
 // Foundry Document.update can resolve without an updated document.
 async function checkSaves() {
+  const legacy = runner();
+  legacy.system.health.stun.value = "5";
+  let writes = 0;
+  legacy.update = async () => { writes++; };
+  const opened = await renderSheet(legacy.sheet);
+  compare(
+    "S05 opening a legacy sheet preserves numeric text without issuing a write",
+    [opened.find('[name="system.health.stun.value"]').val(), writes],
+    ["5", 0],
+  );
   const actor = runner([], { resources: { nuyen: 3000 } });
   actor.update = async () => undefined;
   const messages = [];
