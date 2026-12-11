@@ -28,7 +28,7 @@
             <button type="button" class="repair-damage sr2-small-action" data-amount="1" title="Repair 1">
               <i class="fas fa-wrench"></i>
             </button>
-            <button type="button" class="repair-damage sr2-small-action" data-amount="{{system.damage.icon.value}}" title="Repair All">
+            <button type="button" class="repair-damage sr2-small-action" data-amount="all" title="Repair All">
               <i class="fas fa-tools"></i>
             </button>
           </div>
@@ -185,7 +185,7 @@
                     <span>{{program.name}}</span>
                   </div>
                   <div>
-                    <input type="number" name="items.{{program._id}}.system.rating" value="{{program.system.rating}}" data-dtype="Number" min="1" max="10"/>
+                    <input type="number" name="items.{{program._id}}.system.rating" value="{{program.system.rating}}" data-dtype="Number" min="1" max="12"/>
                   </div>
                   <div>
                     <select name="items.{{program._id}}.system.type" data-dtype="String">
@@ -198,7 +198,6 @@
                   </div>
                   <div>
                     <span class="sr2-sheet-badge">{{program.system.calculatedSize}} MP</span>
-                    <input type="hidden" name="items.{{program._id}}.system.memorySize" value="{{program.system.calculatedSize}}"/>
                   </div>
                   <div class="sr2-sheet-actions">
                     <button type="button" class="program-toggle {{#if program.system.isLoaded}}loaded{{/if}}" data-program-id="{{program._id}}" data-toggle="loaded" title="Toggle Loaded">

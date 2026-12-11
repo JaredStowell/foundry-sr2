@@ -3,6 +3,7 @@
  */
 import { sr2ActionFlags } from "../audit/messages.js";
 import { sr2ApplyMessageMode } from "../utils/chat-mode.js";
+import { sr2ProgramMemorySize } from "../rules/matrix-rigging.js";
 
 function sr2EscapeHtml(value) {
   const raw = String(value ?? "");
@@ -29,8 +30,7 @@ export class SR2Item extends Item {
   /** @override */
   prepareDerivedData() {
     const itemData = this;
-    const systemData = itemData.system;
-    const flags = itemData.flags.shadowrun2e || {};
+    if (this.type === "program") this.system.memorySize = sr2ProgramMemorySize(this.system);
 
     // Make separate methods for each Item type to keep things organized
     this._prepareWeaponData(itemData);

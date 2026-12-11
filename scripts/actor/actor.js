@@ -14,6 +14,7 @@ import {
   sr2ParseAugmentationModifierString,
 } from "../rules/augmentation-effects.js";
 import { sr2GetInitiativeTerms } from "../rules/initiative.js";
+import { sr2ProgramUsage } from "../rules/matrix-rigging.js";
 import { sr2RollFlags } from "../audit/messages.js";
 import { sr2ApplyMessageMode } from "../utils/chat-mode.js";
 
@@ -35,6 +36,11 @@ export class SR2Actor extends Actor {
     // Make separate methods for each Actor type to keep things organized
     this._prepareCharacterData(actorData);
     this._prepareSpiritData(actorData);
+    if (this.type === "cyberdeck") {
+      const { memory, storage } = sr2ProgramUsage(this.items);
+      this.system.memory.used = memory;
+      this.system.storage.used = storage;
+    }
   }
 
   /**

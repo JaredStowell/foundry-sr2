@@ -1,7 +1,29 @@
+import {
+  sr2CreateDirtyFieldState,
+  sr2MarkDirtyField,
+  sr2PrepareSheetSubmit,
+  sr2TrackFormEdits,
+} from "./actor-sheet-save-helpers.js";
+import { sr2QueueActorEdit, sr2SaveSheetFields } from "./document-writes.js";
+import { sr2RepairDamage } from "./repairs.js";
+import {
+  SR2_PERSONA_PROGRAMS,
+  sr2PersonaPatch,
+  sr2ProgramMemorySize,
+  sr2ProgramPatch,
+} from "../rules/matrix-rigging.js";
+
 /**
  * Extend the basic ActorSheet with Cyberdeck specific functionality
  */
 export class SR2CyberdeckSheet extends ActorSheet {
+  _dirtyFields = sr2CreateDirtyFieldState();
+
+  _getSubmitData(updateData = {}) {
+    for (const path of Object.keys(updateData)) sr2MarkDirtyField(this._dirtyFields, path);
+    return super._getSubmitData(updateData);
+  }
+
   /** @override */
   static get defaultOptions() {
     return foundry.utils.mergeObject(super.defaultOptions, {
@@ -47,26 +69,11 @@ export class SR2CyberdeckSheet extends ActorSheet {
 
     context.programs = programs;
 
-    // Calculate program memory sizes dynamically
-    programs.forEach((program) => {
-      const rating = program.system.rating || 1;
-      const multiplier = program.system.multiplier || 1;
-      program.system.calculatedSize = rating * rating * multiplier;
-    });
-
-    // Calculate memory and storage usage
-    context.memoryUsed = programs
-      .filter((p) => p.system.isLoaded)
-      .reduce((total, p) => total + (p.system.calculatedSize || p.system.memorySize || 0), 0);
-
-    context.storageUsed = programs.reduce(
-      (total, p) => total + (p.system.calculatedSize || p.system.memorySize || 0),
-      0,
-    );
-
-    // Update the actor's memory and storage usage
-    context.system.memory.used = context.memoryUsed;
-    context.system.storage.used = context.storageUsed;
+    for (const program of programs) {
+      program.system.calculatedSize = sr2ProgramMemorySize(program.system);
+    }
+    context.memoryUsed = context.system.memory.used;
+    context.storageUsed = context.system.storage.used;
 
     // Calculate available memory and storage
     context.memoryAvailable = context.system.memory.total - context.memoryUsed;
@@ -80,7 +87,7 @@ export class SR2CyberdeckSheet extends ActorSheet {
         ? context.system.personaPrograms
         : { body: 0, evasion: 0, masking: 0, sensors: 0 };
     context.system.personaPrograms = personaPrograms;
-    const keys = ["body", "evasion", "masking", "sensors"];
+    const keys = SR2_PERSONA_PROGRAMS;
     let total = 0;
     for (const key of keys) {
       const value = Math.max(0, parseInt(personaPrograms?.[key], 10) || 0);
@@ -94,6 +101,7 @@ export class SR2CyberdeckSheet extends ActorSheet {
 
   /** @override */
   activateListeners(html) {
+    if (this.isEditable) sr2TrackFormEdits(html, this._dirtyFields);
     super.activateListeners(html);
 
     // Everything below here is only needed if the sheet is editable
@@ -164,93 +172,40 @@ export class SR2CyberdeckSheet extends ActorSheet {
     // Toggle program loaded/active status
     html.find(".program-toggle").click(this._onProgramToggle.bind(this));
 
-    // Program rating change - recalculate size
-    html.find('input[name*="system.rating"]').change(this._onProgramRatingChange.bind(this));
-
     // Browse programs
     html.find(".browse-items").click(this._onBrowsePrograms.bind(this));
 
     // Repair damage
     html.find(".repair-damage").click(this._onRepairDamage.bind(this));
-
-    // Persona program allocation validation
-    html.find('input[name="system.persona"]').change(this._onPersonaMpcpChange.bind(this));
-    html
-      .find('input[name^="system.personaPrograms."]')
-      .change(this._onPersonaProgramChange.bind(this));
   }
 
-  async _onPersonaProgramChange(event) {
-    event.preventDefault();
-    const input = event.currentTarget;
-    const name = String(input?.name || "");
-    const match = name.match(/^system\\.personaPrograms\\.(body|evasion|masking|sensors)$/);
-    if (!match) return;
-
-    const key = match[1];
-    const keys = ["body", "evasion", "masking", "sensors"];
-
-    const mpcp = Math.max(1, parseInt(this.actor.system?.persona, 10) || 1);
-    const maxTotal = mpcp * 3;
-
-    const current = this.actor.system?.personaPrograms || {};
-    const otherSum = keys
-      .filter((k) => k !== key)
-      .reduce((sum, k) => sum + Math.max(0, parseInt(current?.[k], 10) || 0), 0);
-
-    let next = parseInt(input.value, 10);
-    if (!Number.isFinite(next)) next = 0;
-    next = Math.max(0, next);
-
-    const allowed = Math.max(0, maxTotal - otherSum);
-    if (next > allowed) next = allowed;
-    if (String(input.value) !== String(next)) input.value = String(next);
-
-    await this.actor.update({ [`system.personaPrograms.${key}`]: next });
-    this.render(false);
-  }
-
-  async _onPersonaMpcpChange(event) {
-    event.preventDefault();
-    const input = event.currentTarget;
-
-    let mpcp = parseInt(input.value, 10);
-    if (!Number.isFinite(mpcp)) mpcp = 1;
-    mpcp = Math.max(1, mpcp);
-
-    const maxTotal = mpcp * 3;
-    const keys = ["body", "evasion", "masking", "sensors"];
-    const current = this.actor.system?.personaPrograms || {};
-    const values = {};
-    let total = 0;
-    for (const key of keys) {
-      const value = Math.max(0, parseInt(current?.[key], 10) || 0);
-      values[key] = value;
-      total += value;
-    }
-
-    const updates = { "system.persona": mpcp };
-    if (total > maxTotal) {
-      let overflow = total - maxTotal;
-      for (const key of ["sensors", "masking", "evasion", "body"]) {
-        if (overflow <= 0) break;
-        const value = values[key];
-        const reduction = Math.min(value, overflow);
-        values[key] = value - reduction;
-        overflow -= reduction;
+  /** @override */
+  async _updateObject(event, formData) {
+    const { actorUpdates, itemUpdates, acknowledge } = sr2PrepareSheetSubmit(
+      this._dirtyFields,
+      event,
+      formData,
+    );
+    return sr2QueueActorEdit(this.actor, async () => {
+      let confirmed = true;
+      for (const [id, edits] of Object.entries(itemUpdates)) {
+        const program = this.actor.items.get(id);
+        const updates = sr2ProgramPatch(program?.system ?? {}, edits);
+        if (await sr2SaveSheetFields(this.actor, program, updates)) acknowledge(id);
+        else confirmed = false;
       }
-
-      for (const key of keys) {
-        if (values[key] !== Math.max(0, parseInt(current?.[key], 10) || 0)) {
-          updates[`system.personaPrograms.${key}`] = values[key];
+      const { patch, clamped } = sr2PersonaPatch(this.actor.system, actorUpdates);
+      if (await sr2SaveSheetFields(this.actor, this.actor, patch)) {
+        acknowledge();
+        if (clamped) {
+          ui.notifications.warn("Persona allocations were limited to 3 × MPCP.");
+          // A clamped value can be identical to the saved value. Foundry will
+          // otherwise skip the render and leave the rejected input visible.
+          this.render(false);
         }
-      }
-
-      ui.notifications.warn("Persona program total exceeded MPCP×3; values were clamped.");
-    }
-
-    await this.actor.update(updates);
-    this.render(false);
+      } else confirmed = false;
+      return confirmed;
+    });
   }
 
   /**
@@ -312,56 +267,23 @@ export class SR2CyberdeckSheet extends ActorSheet {
     const element = event.currentTarget;
     const programId = element.dataset.programId;
     const toggleType = element.dataset.toggle;
-    const program = this.actor.items.get(programId);
+    return sr2QueueActorEdit(this.actor, async () => {
+      const program = this.actor.items.get(programId);
+      if (!program || program.type !== "program") return;
+      const patch = {};
+      if (toggleType === "loaded") {
+        patch["system.isLoaded"] = !program.system.isLoaded;
+        if (program.system.isLoaded) patch["system.isActive"] = false;
+      } else if (toggleType === "active") {
+        if (!program.system.isLoaded) {
+          ui.notifications.warn("Program must be loaded before it can be activated.");
+          return;
+        }
+        patch["system.isActive"] = !program.system.isActive;
+      } else return;
 
-    if (!program) return;
-
-    const updateData = {};
-
-    if (toggleType === "loaded") {
-      updateData["system.isLoaded"] = !program.system.isLoaded;
-
-      // If unloading, also deactivate
-      if (program.system.isLoaded) {
-        updateData["system.isActive"] = false;
-      }
-    } else if (toggleType === "active") {
-      // Can only activate if loaded
-      if (program.system.isLoaded) {
-        updateData["system.isActive"] = !program.system.isActive;
-      } else {
-        ui.notifications.warn("Program must be loaded before it can be activated.");
-        return;
-      }
-    }
-
-    await program.update(updateData);
-    this.render(false);
-  }
-
-  /**
-   * Handle program rating change - recalculate memory size
-   */
-  async _onProgramRatingChange(event) {
-    event.preventDefault();
-    const input = event.currentTarget;
-    const programId = input.name.match(/items\.(.+?)\.system\.rating/)[1];
-    const program = this.actor.items.get(programId);
-
-    if (!program) return;
-
-    const newRating = parseInt(input.value) || 1;
-    const multiplier = program.system.multiplier || 1;
-    const newMemorySize = newRating * newRating * multiplier;
-
-    // Update both rating and calculated memory size
-    await program.update({
-      "system.rating": newRating,
-      "system.memorySize": newMemorySize,
+      if (await sr2SaveSheetFields(this.actor, program, patch)) this.render(false);
     });
-
-    // Re-render to update memory usage displays
-    this.render(false);
   }
 
   /**
@@ -384,16 +306,10 @@ export class SR2CyberdeckSheet extends ActorSheet {
    */
   async _onRepairDamage(event) {
     event.preventDefault();
-    const repairAmount = parseInt(event.currentTarget.dataset.amount) || 1;
-    const currentDamage = this.actor.system.damage.icon.value;
-    const newDamage = Math.max(0, currentDamage - repairAmount);
-
-    await this.actor.update({ "system.damage.icon.value": newDamage });
-
-    if (repairAmount === 1) {
-      ui.notifications.info(`Repaired 1 point of Icon damage.`);
-    } else {
-      ui.notifications.info(`Fully repaired Icon damage.`);
-    }
+    return sr2RepairDamage(
+      this.actor,
+      "system.damage.icon.value",
+      event.currentTarget.dataset.amount,
+    );
   }
 }

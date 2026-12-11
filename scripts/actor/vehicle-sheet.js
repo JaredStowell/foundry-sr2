@@ -4,6 +4,7 @@ import {
   sr2PrepareSheetSubmit,
   sr2TrackFormEdits,
 } from "./actor-sheet-save-helpers.js";
+import { sr2RepairDamage } from "./repairs.js";
 import { sr2QueueActorEdit, sr2SaveSheetFields } from "./document-writes.js";
 
 /**
@@ -312,17 +313,7 @@ export class SR2VehicleSheet extends ActorSheet {
    */
   async _onRepairDamage(event) {
     event.preventDefault();
-    const repairAmount = parseInt(event.currentTarget.dataset.amount) || 1;
-    const currentDamage = this.actor.system.health.value;
-    const newDamage = Math.max(0, currentDamage - repairAmount);
-
-    await this.actor.update({ "system.health.value": newDamage });
-
-    if (repairAmount === 1) {
-      ui.notifications.info(`Repaired 1 point of vehicle damage.`);
-    } else {
-      ui.notifications.info(`Fully repaired vehicle damage.`);
-    }
+    return sr2RepairDamage(this.actor, "system.health.value", event.currentTarget.dataset.amount);
   }
 
   /**

@@ -4,6 +4,7 @@ import {
   sr2Purchase,
   sr2UsesCreationFunds,
 } from "./actor/purchases.js";
+import { sr2ProgramMemorySize } from "./rules/matrix-rigging.js";
 /**
  * Item Browser for Shadowrun 2E
  * Allows browsing and adding items from JSON data files
@@ -657,9 +658,7 @@ export class SR2ItemBrowser extends Application {
           rating: 1,
           type: "utility",
           multiplier: Number(itemData.multiplier) || 1,
-          memorySize: Number.isFinite(Number(itemData.memorySize))
-            ? Number(itemData.memorySize)
-            : Number(itemData.multiplier) || 1,
+          memorySize: sr2ProgramMemorySize({ rating: 1, multiplier: itemData.multiplier }),
           loadTime: 1,
           isActive: false,
           isLoaded: false,

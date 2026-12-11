@@ -1,3 +1,74 @@
+// Rating and multiplier are authoritative. Existing worlds also have a saved
+// memorySize, which may predate an edit from the other sheet or a macro.
+const positive = (value) => (Number.isFinite(+value) && +value > 0 ? +value : 1);
+const mp = (value) => Number(value.toFixed(6));
+
+export function sr2ProgramMemorySize(system = {}) {
+  return mp(positive(system.rating) ** 2 * positive(system.multiplier));
+}
+
+export function sr2ProgramUsage(items) {
+  let memory = 0;
+  let storage = 0;
+  for (const item of items ?? []) {
+    if (item.type !== "program") continue;
+    const size = sr2ProgramMemorySize(item.system);
+    storage += size;
+    if (item.system.isLoaded) memory += size;
+  }
+  return { memory: mp(memory), storage: mp(storage) };
+}
+
+// Keep the legacy size field in sync for consumers of the raw item data.
+// Merge each changed input against the live item when the queued edit runs.
+export function sr2ProgramPatch(system, edits) {
+  const patch = { ...edits };
+  delete patch["system.memorySize"];
+  const rating = "system.rating";
+  const multiplier = "system.multiplier";
+  if (Object.hasOwn(patch, rating) || Object.hasOwn(patch, multiplier)) {
+    if (Object.hasOwn(patch, rating))
+      patch[rating] = Math.max(1, Math.trunc(positive(patch[rating])));
+    if (Object.hasOwn(patch, multiplier)) patch[multiplier] = positive(patch[multiplier]);
+    patch["system.memorySize"] = sr2ProgramMemorySize({
+      rating: patch[rating] ?? system.rating,
+      multiplier: patch[multiplier] ?? system.multiplier,
+    });
+  }
+  return patch;
+}
+
+export const SR2_PERSONA_PROGRAMS = ["body", "evasion", "masking", "sensors"];
+
+// Preserve the other allocations when changing one program. If the MPCP
+// itself is lowered, retain the sheet's existing trim order, sensors first.
+export function sr2PersonaPatch(system, edits) {
+  const patch = { ...edits };
+  const mpcp = "system.persona";
+  const changingMpcp = Object.hasOwn(patch, mpcp);
+  const maximum = Math.max(1, parseInt(changingMpcp ? patch[mpcp] : system.persona, 10) || 1);
+  if (changingMpcp) patch[mpcp] = maximum;
+  let remaining = maximum * 3;
+  let clamped = false;
+  const slots = SR2_PERSONA_PROGRAMS.map((key) => {
+    const path = `system.personaPrograms.${key}`;
+    const edited = Object.hasOwn(patch, path);
+    const value = edited ? patch[path] : system.personaPrograms?.[key];
+    return { path, edited, value: Math.max(0, parseInt(value, 10) || 0) };
+  });
+  if (!changingMpcp) {
+    for (const slot of slots) if (!slot.edited) remaining -= slot.value;
+  }
+  for (const { path, edited, value } of slots) {
+    if (!changingMpcp && !edited) continue;
+    const allowed = Math.min(Math.max(0, remaining), value);
+    if (edited || allowed !== value) patch[path] = allowed;
+    if (allowed !== value) clamped = true;
+    remaining -= allowed;
+  }
+  return { patch, clamped };
+}
+
 export const SR2_IC_REACTION_BASELINES = Object.freeze({
   blue: null,
   green: 5,
