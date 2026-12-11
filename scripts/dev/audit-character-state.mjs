@@ -162,7 +162,6 @@ async function checkPools() {
   assert.ok(empty.checkbox("combat").prop("disabled"));
   await sheet._onResetAllPools(event());
   compare("Main reset refills the actor", actor.system.pools.combat.current, 6);
-  empty.html.find(".reset-pool-dice").trigger("click");
   compare(
     "S01 open Combat control after a refill",
     [empty.checkbox("combat").prop("disabled"), Number(empty.dice("combat").attr("max"))],
@@ -197,15 +196,15 @@ async function checkPools() {
   await fresh.close();
 
   const release = holdUpdates(actor);
-  const damageWrites = [];
+  const writes = [];
   for (let i = 0; i < 3; i++) {
-    sheet._onPoolAdjust(event({ dataset: { pool: "combat", adjust: "-1" } }));
-    damageWrites.push(
+    writes.push(
+      sheet._onPoolAdjust(event({ dataset: { pool: "combat", adjust: "-1" } })),
       sheet._onDamageAdjust(event({ dataset: { damageType: "stun", adjust: "1" } })),
     );
   }
   await release();
-  await Promise.all(damageWrites);
+  await Promise.all(writes);
   compare(
     "S03 three rapid spends and three wound clicks",
     [actor.system.pools.combat.current, actor.system.health.stun.value],
@@ -239,6 +238,8 @@ async function checkRefresh() {
   compare("Ordinary turn refresh", actor.system.pools.combat.current, 6);
 
   const previousUser = game.user;
+  const previousUsers = game.users;
+  game.users = { activeGM: { id: "gm" } };
   const patches = [];
   const update = actor.update.bind(actor);
   await update({ "system.pools.combat.current": 0 });
@@ -248,9 +249,10 @@ async function checkRefresh() {
   };
   for (const id of ["gm", "owner"]) {
     game.user = { ...previousUser, id, isGM: id === "gm" };
-    await emit("updateCombat", combat, { turn: 0 }, {}, "gm");
+    await emit("updateCombat", { ...combat, round: 2 }, { turn: 0 }, {}, "gm");
   }
   game.user = previousUser;
+  game.users = previousUsers;
   assert.ok(patches.length > 0);
   await update(patches.shift());
   await update({ "system.pools.combat.current": 4 });

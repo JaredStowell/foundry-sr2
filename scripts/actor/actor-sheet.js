@@ -24,6 +24,9 @@ import { sr2ApplyMessageMode } from "../utils/chat-mode.js";
 import { sr2ActionFlags } from "../audit/messages.js";
 import { sr2AuditIssue } from "../audit/history.js";
 import { SR2AuditLog } from "../audit/viewer.js";
+import { sr2ActorPools, sr2CanUserUpdateActor, SR2_ALL_POOL_KEYS } from "../pools.js";
+import { sr2QueueActorEdit, sr2SameDocument, sr2WriteValues } from "./document-writes.js";
+import { sr2BindRollPools, sr2RollPoolLimit, sr2SpendRollPools } from "./roll-pools.js";
 import {
   ensureEncounterCombatant,
   rollEncounterInitiative,
@@ -120,8 +123,6 @@ function sr2GetSpellResistanceAttributeKey(spell) {
     .toLowerCase();
   return ["willpower", "body", "intelligence"].includes(fallback) ? fallback : "";
 }
-
-const SR2_ALL_POOL_KEYS = ["combat", "spell", "hacking", "control", "task", "astral", "karma"];
 
 /**
  * Extend the basic ActorSheet with Shadowrun 2E specific functionality
@@ -581,17 +582,10 @@ export class SR2ActorSheet extends ActorSheet {
       initiativeDice: 1 + (modifiers.INI || 0),
     };
 
-    // Check for cyberdeck (for Hacking Pool visibility)
-    context.system.hasCyberdeck = this.actor.items.some(
-      (item) => item.type === "cyberware" && item.name.toLowerCase().includes("cyberdeck"),
-    );
-
-    // Check for Vehicle Control Rig (for Control Pool visibility)
-    context.system.hasControlRig = this.actor.items.some(
-      (item) =>
-        item.type === "cyberware" &&
-        (item.name.toLowerCase().includes("control rig") ||
-          item.name.toLowerCase().includes("vehicle control rig")),
+    // Main and the roll dialog share balances. Equipment names do not determine visibility.
+    context.dicePools = sr2ActorPools(this.actor).filter(pool =>
+      pool.max > 0 || pool.key === "combat" || pool.key === "karma" ||
+      (["spell", "astral"].includes(pool.key) && attrs.magic?.value > 0 && !context.system.magic?.physicalAdept),
     );
   }
 
@@ -989,14 +983,26 @@ export class SR2ActorSheet extends ActorSheet {
     const poolType = element.dataset.pool;
     const adjustment = parseInt(element.dataset.adjust);
 
-    const pool = this.actor.system?.pools?.[poolType];
-    if (!pool) return;
+    if (!Number.isFinite(adjustment)) return;
+    return this._adjustTrackedValue("Pool adjustment", () => {
+      const pool = sr2ActorPools(this.actor).find(entry => entry.key === poolType);
+      if (!pool) return null;
+      return { [`system.pools.${poolType}.current`]: sr2Clamp(pool.current + adjustment, 0, pool.max) };
+    });
+  }
 
-    const currentValue = Number(pool.current) || 0;
-    const maxValue = poolType === "karma" ? Number(pool.total) || 0 : Number(pool.max) || 0;
-    const newValue = sr2Clamp(currentValue + adjustment, 0, maxValue);
-
-    this.actor.update({ [`system.pools.${poolType}.current`]: newValue });
+  async _adjustTrackedValue(label, build, options) {
+    try {
+      const saved = await sr2QueueActorEdit(this.actor, async () => {
+        const patch = build();
+        return patch && sr2WriteValues(this.actor, patch, label, options);
+      });
+      if (saved) return true;
+    } catch (error) {
+      console.warn("SR2E | Update failed", label, error);
+    }
+    ui.notifications.error(`${label} was not confirmed. Check the actor before retrying.`);
+    return false;
   }
 
   _onKarmaEarnedAdjust(event) {
@@ -1020,21 +1026,22 @@ export class SR2ActorSheet extends ActorSheet {
   }
 
   /**
-   * Reset all visible pools to their maximum values.
+   * Reset every tracked pool, including Karma.
    */
   async _onResetAllPools(event) {
     event.preventDefault();
     event.stopPropagation?.();
-    // This is a manual reset of every pool; automatic action refresh excludes Karma.
-    const updateData = {};
+    const saved = await this._adjustTrackedValue("Pool reset", () => {
+      const updateData = {};
+      for (const pool of sr2ActorPools(this.actor)) {
+        updateData[`system.pools.${pool.key}.current`] = pool.max;
+      }
+      return updateData;
+    }, { sr2PoolReset: true });
+    if (!saved) return;
     for (const key of SR2_ALL_POOL_KEYS) {
-      const pool = this.actor.system.pools?.[key];
-      if (!pool) continue;
-      const path = `system.pools.${key}.current`;
-      updateData[path] = Math.max(0, Number(pool[key === "karma" ? "total" : "max"]) || 0);
-      this._dirtyFields?.actorFields?.delete(path);
+      this._dirtyFields?.actorFields?.delete(`system.pools.${key}.current`);
     }
-    await this.actor.update(updateData);
     ui.notifications.info(`All available dice pools reset to maximum for ${this.actor.name}`);
   }
 
@@ -2010,40 +2017,7 @@ export class SR2ActorSheet extends ActorSheet {
    * Get available pools for dice rolling
    */
   _getAvailablePools(context = {}, rollActor = this.actor) {
-    const pools = [];
-    const poolData = rollActor.system.pools;
-
-    // Define pool types with their visibility conditions
-    const poolTypes = [
-      { key: "karma", name: "Karma Pool", maxKey: "total", condition: true },
-      { key: "combat", name: "Combat Pool", maxKey: "max", condition: true },
-      { key: "spell", name: "Magic Pool", maxKey: "max", condition: true },
-      { key: "hacking", name: "Hacking Pool", maxKey: "max", condition: true },
-      { key: "control", name: "Control Pool", maxKey: "max", condition: true },
-      { key: "task", name: "Task Pool", maxKey: "max", condition: true },
-      { key: "astral", name: "Astral Combat Pool", maxKey: "max", condition: true },
-    ];
-
-    poolTypes.forEach((poolType) => {
-      // Only add pools that meet their visibility condition
-      if (poolType.condition) {
-        const pool = poolData[poolType.key];
-        if (pool) {
-          pools.push({
-            key: poolType.key,
-            name: poolType.name,
-            current: Math.max(
-              0,
-              Math.min(Number(pool.current) || 0, Number(pool[poolType.maxKey]) || 0),
-            ),
-            max: Math.max(0, Number(pool[poolType.maxKey]) || 0),
-            isActorPool: true,
-          });
-        }
-      }
-    });
-
-    return pools;
+    return sr2ActorPools(rollActor);
   }
 
   /**
@@ -2256,21 +2230,18 @@ export class SR2ActorSheet extends ActorSheet {
               ? `
         <div class="pool-dice-section">
           <div class="pool-dice-header">
-            <label><strong>Pool Dice (Optional):</strong></label>
-            <button type="button" class="reset-pool-dice sr2-small-action" title="Reset pool dice allocation">
-              <i class="fas fa-sync-alt"></i> Reset
-            </button>
+            <label><strong>Pool dice</strong></label>
+            <button type="button" class="reset-pool-dice sr2-small-action" title="Clear this roll’s allocations">Clear picks</button>
+            ${sr2CanUserUpdateActor(rollActor) && availablePools.some(pool => pool.isActorPool && pool.key !== "karma")
+              ? '<button type="button" class="sr2-refill-action-pools sr2-small-action" title="Refill this actor’s action pools, keeping Karma unchanged">Refill action pools</button>'
+              : ""}
           </div>
+          <div class="sr2-pool-notice" role="status"></div>
           ${availablePools
             .map(
               (pool) => `
               ${(() => {
-                const cap = Number(poolCaps?.[pool.key]);
-                const maxDice = pool.isUnlimited
-                  ? null
-                  : Number.isFinite(cap)
-                    ? Math.max(0, Math.min(pool.current, cap))
-                    : pool.current;
+                const maxDice = sr2RollPoolLimit(pool, poolCaps);
                 const hasDice = pool.isUnlimited || maxDice > 0;
                 const disabledAttr = hasDice ? "" : "disabled";
                 const tooltipAttr = hasDice ? "" : 'title="No dice available (pool is empty)"';
@@ -2282,7 +2253,7 @@ export class SR2ActorSheet extends ActorSheet {
 	            <div class="pool-option">
 	              <label>
 	                <input type="checkbox" name="pool-${pool.key}" value="${pool.key}" class="pool-checkbox" ${disabledAttr} ${tooltipAttr}>
-	                ${poolLabel}
+	                <span class="pool-label">${poolLabel}</span>
 	              </label>
 	              <input type="number" name="pool-${pool.key}-dice" 
 	                     min="0" ${maxAttr} value="0" disabled class="pool-dice-input">
@@ -2302,9 +2273,11 @@ export class SR2ActorSheet extends ActorSheet {
     return new Promise((resolve) => {
       let isResolved = false;
       let isRolling = false;
+      let unbind;
       const finish = (result) => {
         if (isResolved) return;
         isResolved = true;
+        unbind?.();
         resolve(result);
       };
 
@@ -2350,11 +2323,8 @@ export class SR2ActorSheet extends ActorSheet {
               }
             });
 
-            // Reset all pool dice allocations in this dialog
-            html.find(".reset-pool-dice").on("click", function () {
-              html.find(".pool-checkbox").prop("checked", false);
-              html.find(".pool-dice-input").prop("disabled", true).val(0);
-            });
+            unbind?.();
+            unbind = sr2BindRollPools(html, rollActor, availablePools, poolCaps);
 
             // Handle ranged modifier calculations
             if (isRangedAttack) {
@@ -2445,68 +2415,15 @@ export class SR2ActorSheet extends ActorSheet {
 
                   const finalTargetNumber = Math.max(2, baseTargetNumber + tnModifier);
 
-                  // Handle pool dice
-                  const poolsUsed = [];
-                  const adjustments = [];
-                  let totalPoolDice = 0;
-
-                  availablePools.forEach((pool) => {
-                    const checkbox = html.find(`input[name="pool-${pool.key}"]`);
-                    const diceInput = html.find(`input[name="pool-${pool.key}-dice"]`);
-
-                    if (checkbox.is(":checked")) {
-                      const diceUsed = parseInt(diceInput.val()) || 0;
-                      let actualDiceUsed = 0;
-                      if (pool.isUnlimited) {
-                        actualDiceUsed = Math.max(0, diceUsed);
-                      } else {
-                        if (pool.isActorPool) {
-                          // Recheck after other rolls or resets while this dialog was open.
-                          const livePool = rollActor.system.pools?.[pool.key];
-                          const maxKey = pool.key === "karma" ? "total" : "max";
-                          pool.current = Math.max(
-                            0,
-                            Math.min(
-                              Number(livePool?.current) || 0,
-                              Number(livePool?.[maxKey]) || 0,
-                            ),
-                          );
-                        }
-                        // Validate that we don't use more dice than available
-                        const cap = Number(poolCaps?.[pool.key]);
-                        const maxFromCap = Number.isFinite(cap) ? cap : Infinity;
-                        actualDiceUsed = Math.min(diceUsed, pool.current, maxFromCap);
-                      }
-                      if (actualDiceUsed !== diceUsed) {
-                        adjustments.push(`${pool.name} requested ${diceUsed}, used ${actualDiceUsed}`);
-                      }
-                      if (actualDiceUsed > 0) {
-                        totalPoolDice += actualDiceUsed;
-                        poolsUsed.push({ pool: pool, dice: actualDiceUsed });
-                      }
-                    }
-                  });
-
-                  // Add pool dice to final dice pool
-                  finalDicePool += totalPoolDice;
-
-                  // Ensure minimum dice pool of 1
-                  if (finalDicePool < 1) {
-                    finalDicePool = 1;
+                  const spend = await sr2SpendRollPools(html, rollActor, availablePools, poolCaps);
+                  if (!spend) {
+                    ui.notifications.error("Pool spend was not confirmed. Check the actor before rolling again.");
+                    finish({ rolled: false });
+                    return;
                   }
-
-                  // Update actor's pool values
-                  if (poolsUsed.length > 0) {
-                    const updateData = {};
-                    poolsUsed.forEach(({ pool, dice }) => {
-                      if (!pool.isActorPool) return;
-                      const newCurrent = Math.max(0, pool.current - dice);
-                      updateData[`system.pools.${pool.key}.current`] = newCurrent;
-                    });
-                    if (Object.keys(updateData).length > 0) {
-                      await rollActor.update(updateData);
-                    }
-                  }
+                  const { poolsUsed, totalPoolDice, adjustments } = spend;
+                  if (adjustments.length) ui.notifications.warn(adjustments.join(" · "));
+                  finalDicePool = Math.max(1, (Number(dicePool) || 0) + totalPoolDice);
 
                   // Create enhanced title with pool info and modifiers
                   let finalTitle = `${title} (TN ${finalTargetNumber})`;
@@ -3961,13 +3878,11 @@ export class SR2ActorSheet extends ActorSheet {
     if (!["physical", "stun"].includes(damageType)) return;
     if (!Number.isFinite(adjust) || adjust === 0) return;
 
-    const current = Number(this.actor.system?.health?.[damageType]?.value);
-    const max = Number(this.actor.system?.health?.[damageType]?.max);
-    const safeCurrent = Number.isFinite(current) ? current : 0;
-    const safeMax = Number.isFinite(max) ? max : 10;
-    const next = Math.max(0, Math.min(safeMax, safeCurrent + adjust));
-
-    await this.actor.update({ [`system.health.${damageType}.value`]: next });
+    return this._adjustTrackedValue("Condition adjustment", () => {
+      const track = this.actor.system?.health?.[damageType];
+      const next = sr2Clamp((Number(track?.value) || 0) + adjust, 0, Number(track?.max) || 10);
+      return { [`system.health.${damageType}.value`]: next };
+    });
   }
 
   async _onDamageInputChange(event) {
@@ -3989,7 +3904,9 @@ export class SR2ActorSheet extends ActorSheet {
       input.value = String(next);
     }
 
-    await this.actor.update({ [`system.health.${damageType}.value`]: next });
+    return this._adjustTrackedValue("Condition adjustment", () => ({
+      [`system.health.${damageType}.value`]: next,
+    }));
   }
 
   /**
@@ -4535,7 +4452,7 @@ export class SR2ActorSheet extends ActorSheet {
   _onActorUpdate(actor, updateData, options, userId) {
     try {
       // Only process updates for this actor
-      if (actor.id !== this.actor.id) return;
+      if (!sr2SameDocument(actor, this.actor)) return;
 
       // Check if combat-related data was updated
       const combatDataUpdated =

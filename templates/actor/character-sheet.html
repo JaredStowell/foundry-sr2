@@ -222,89 +222,23 @@
 		        <section class="sr2-main-col sr2-main-pools">
 		          <div class="sr2-pools-header">
 		            <h3>Dice Pools</h3>
-		            <button type="button" class="reset-all-pools sr2-small-action" title="Reset all pools to maximum">
-		              <i class="fas fa-sync-alt"></i> Reset
+		            <button type="button" class="reset-all-pools sr2-small-action" title="Refill all pools including Karma">
+		              <i class="fas fa-sync-alt"></i> Reset all
 		            </button>
 		          </div>
 		          <div class="sr2-pools-list">
-		            <div class="sr2-pool-row">
-		              <label>Combat Pool</label>
-		              <div class="sr2-pool-controls">
-		                <button type="button" class="pool-adjust sr2-damage-adjust sr2-small-action" data-pool="combat" data-adjust="-1" title="Spend Combat Pool">-</button>
-		                <span>{{system.pools.combat.current}} / {{system.pools.combat.max}}</span>
-		                <button type="button" class="pool-adjust sr2-damage-adjust sr2-small-action" data-pool="combat" data-adjust="1" title="Refresh Combat Pool">+</button>
-		              </div>
-		            </div>
-	
-		            {{#if (gt system.attributes.magic.value 0)}}
-		            {{#unless system.magic.physicalAdept}}
-		            <div class="sr2-pool-row">
-		              <label>Magic Pool</label>
-		              <div class="sr2-pool-controls">
-		                <button type="button" class="pool-adjust sr2-damage-adjust sr2-small-action" data-pool="spell" data-adjust="-1">-</button>
-		                <span>{{system.pools.spell.current}} / {{system.pools.spell.max}}</span>
-		                <button type="button" class="pool-adjust sr2-damage-adjust sr2-small-action" data-pool="spell" data-adjust="1">+</button>
-		              </div>
-		            </div>
-		            {{/unless}}
-		            {{/if}}
-	
-		            {{#if system.hasCyberdeck}}
-		            <div class="sr2-pool-row">
-		              <label>Hacking Pool</label>
-		              <div class="sr2-pool-controls">
-		                <button type="button" class="pool-adjust sr2-damage-adjust sr2-small-action" data-pool="hacking" data-adjust="-1">-</button>
-		                <span>{{system.pools.hacking.current}} / {{system.pools.hacking.max}}</span>
-		                <button type="button" class="pool-adjust sr2-damage-adjust sr2-small-action" data-pool="hacking" data-adjust="1">+</button>
-		              </div>
-		            </div>
-		            {{/if}}
-	
-		            {{#if system.hasControlRig}}
-		            <div class="sr2-pool-row">
-		              <label>Control Pool</label>
-		              <div class="sr2-pool-controls">
-		                <button type="button" class="pool-adjust sr2-damage-adjust sr2-small-action" data-pool="control" data-adjust="-1">-</button>
-		                <span>{{system.pools.control.current}} / {{system.pools.control.max}}</span>
-		                <button type="button" class="pool-adjust sr2-damage-adjust sr2-small-action" data-pool="control" data-adjust="1">+</button>
-		              </div>
-		            </div>
-		            {{/if}}
-	
-		            {{#if (gt system.pools.task.max 0)}}
-		            <div class="sr2-pool-row">
-		              <label>Task Pool</label>
-		              <div class="sr2-pool-controls">
-		                <button type="button" class="pool-adjust sr2-damage-adjust sr2-small-action" data-pool="task" data-adjust="-1">-</button>
-		                <span>{{system.pools.task.current}} / {{system.pools.task.max}}</span>
-		                <button type="button" class="pool-adjust sr2-damage-adjust sr2-small-action" data-pool="task" data-adjust="1">+</button>
-		              </div>
-		            </div>
-		            {{/if}}
-	
-		            {{#if (gt system.attributes.magic.value 0)}}
-		            {{#unless system.magic.physicalAdept}}
-		            <div class="sr2-pool-row">
-		              <label>Astral Pool</label>
-		              <div class="sr2-pool-controls">
-		                <button type="button" class="pool-adjust sr2-damage-adjust sr2-small-action" data-pool="astral" data-adjust="-1">-</button>
-		                <span>{{system.pools.astral.current}} / {{system.pools.astral.max}}</span>
-		                <button type="button" class="pool-adjust sr2-damage-adjust sr2-small-action" data-pool="astral" data-adjust="1">+</button>
-		              </div>
-		            </div>
-		            {{/unless}}
-		            {{/if}}
-	
-		            <div class="sr2-pool-row sr2-pool-row-karma">
-		              <label>Karma Pool</label>
-		              <div class="sr2-pool-controls">
-		                <button type="button" class="pool-adjust sr2-damage-adjust sr2-small-action" data-pool="karma" data-adjust="-1" title="Spend Karma Pool">-</button>
-		                <span>{{safeNumber system.pools.karma.current 0}} / {{safeNumber system.pools.karma.total 0}}</span>
-		                <button type="button" class="pool-adjust sr2-damage-adjust sr2-small-action" data-pool="karma" data-adjust="1" title="Gain Karma Pool">+</button>
-		              </div>
-		            </div>
-		          </div>
-		        </section>
+                  {{#each dicePools}}
+                  <div class="sr2-pool-row sr2-pool-row-{{key}}">
+                    <label>{{name}}</label>
+                    <div class="sr2-pool-controls">
+                      <button type="button" class="pool-adjust sr2-small-action" data-pool="{{key}}" data-adjust="-1" title="Spend {{name}}">-</button>
+                      <span>{{current}} / {{max}}</span>
+                      <button type="button" class="pool-adjust sr2-small-action" data-pool="{{key}}" data-adjust="1" title="Refresh {{name}}">+</button>
+                    </div>
+                  </div>
+                  {{/each}}
+                </div>
+              </section>
 			        <section class="sr2-main-col sr2-main-details">
 			          <h3>Details</h3>
 			          <div class="sr2-main-fields">

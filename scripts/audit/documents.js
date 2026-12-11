@@ -1,14 +1,7 @@
 // Project only the game values needed for the activity feed. Keep descriptions,
 // biographies, free-form edits, arbitrary flags and complete documents out of storage.
-const poolNames = {
-  combat: "Combat",
-  hacking: "Hacking",
-  spell: "Magic",
-  control: "Control",
-  karma: "Karma",
-  astral: "Astral",
-  task: "Task",
-};
+import { SR2_POOL_NAMES } from "../rules/pool-types.js";
+
 const fields = {
   "health.physical.value": "Physical",
   "health.stun.value": "Stun",
@@ -49,8 +42,8 @@ const format = (value) => (typeof value === "boolean" ? (value ? "on" : "off") :
 function fieldLabel(path) {
   if (Object.hasOwn(fields, path)) return fields[path];
   const [group, key, prop] = path.split(".");
-  if (group === "pools" && Object.hasOwn(poolNames, key)) {
-    return `${poolNames[key]} Pool${prop === "current" ? "" : " " + prop}`;
+  if (group === "pools" && Object.hasOwn(SR2_POOL_NAMES, key)) {
+    return `${SR2_POOL_NAMES[key]}${prop === "current" ? "" : " " + prop}`;
   }
   if (group === "attributes" && prop === "value") return key[0].toUpperCase() + key.slice(1);
   return path
@@ -205,6 +198,7 @@ export function sr2DocumentEvent({
   if (type === "Actor") {
     row.kind = actorCategory(row.details);
     if (options.sr2AutoRefreshPools) row.title = "Action pools refreshed";
+    else if (options.sr2ManualRefresh) row.title = "Action pools refilled";
     else if (options.sr2PoolReset) row.title = "Pools reset";
     else if (options.sr2PoolSpend) row.title = "Dice spent";
     else if (row.kind === "Pools") row.title = "Pool adjusted";

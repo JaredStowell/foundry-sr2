@@ -8,6 +8,7 @@ let dom;
 let $;
 
 beforeEach(() => {
+  Hooks.__reset();
   dom = new JSDOM("<!doctype html><body></body>");
   $ = jqueryFactory(dom.window);
   vi.stubGlobal("$", $);
@@ -16,6 +17,42 @@ beforeEach(() => {
   game.actors.__clear();
   delete globalThis.__sr2eCreateActorCatalogCache;
 });
+
+function saveDocument(changes) {
+  for (const [key, value] of Object.entries(changes)) foundry.utils.setProperty(this, key, value);
+  for (const listener of Hooks.__get("updateActor")) listener(this, changes);
+  return this;
+}
+
+function openTestRoll(sheet, count = 4) {
+  let data, html;
+  vi.stubGlobal(
+    "Dialog",
+    class {
+      constructor(config) {
+        data = config;
+      }
+      render() {
+        html = $(data.content);
+        data.render(html);
+      }
+    },
+  );
+  const result = sheet._showTargetNumberDialog(count, "Test", "skill");
+  return {
+    html,
+    result,
+    pick(key, value) {
+      html.find(`[name="pool-${key}"]`).prop("checked", true).trigger("change");
+      html.find(`[name="pool-${key}-dice"]`).val(value);
+    },
+    async submit() {
+      await data.buttons.roll.callback(html);
+      return result;
+    },
+    close: () => data.close(),
+  };
+}
 
 afterEach(() => {
   dom.window.close();
@@ -41,7 +78,7 @@ async function loadSheet(actor) {
 
 describe("sheet save and reset regressions", () => {
   it("saves a name change even when the core change listener submits before dirty tracking", async () => {
-    const actor = { system: {}, update: vi.fn(async () => {}) };
+    const actor = { system: {}, update: vi.fn(saveDocument) };
     const sheet = await loadSheet(actor);
     await sheet._updateObject(
       { target: { name: "name" } },
@@ -55,7 +92,7 @@ describe("sheet save and reset regressions", () => {
   });
 
   it("saves explicit portrait updates from FilePicker without submitting stale fields", async () => {
-    const actor = { system: {}, update: vi.fn(async () => {}) };
+    const actor = { system: {}, update: vi.fn(saveDocument) };
     const sheet = await loadSheet(actor);
     await sheet._updateObject({}, sheet._getSubmitData({ img: "portraits/anna.webp" }));
     expect(actor.update).toHaveBeenCalledWith({ img: "portraits/anna.webp" });
@@ -71,16 +108,19 @@ describe("sheet save and reset regressions", () => {
           hacking: { current: 1, max: 4 },
         },
       },
-      update: vi.fn(async () => {}),
+      update: vi.fn(saveDocument),
     };
     const sheet = await loadSheet(actor);
     sheet._dirtyFields.actorFields.add("system.pools.spell.current");
     await sheet._onResetAllPools({ preventDefault: vi.fn(), stopPropagation: vi.fn() });
-    expect(actor.update).toHaveBeenCalledWith({
-      "system.pools.spell.current": 6,
-      "system.pools.karma.current": 2,
-      "system.pools.hacking.current": 4,
-    });
+    expect(actor.update).toHaveBeenCalledWith(
+      {
+        "system.pools.spell.current": 6,
+        "system.pools.karma.current": 2,
+        "system.pools.hacking.current": 4,
+      },
+      { sr2PoolReset: true },
+    );
     actor.update.mockClear();
     await sheet._updateObject({}, { "system.pools.spell.current": 0 });
     expect(actor.update).not.toHaveBeenCalled();
@@ -89,7 +129,7 @@ describe("sheet save and reset regressions", () => {
   it("limits Hacking Pool to base dice and rechecks pool availability when a dialog rolls", async () => {
     const actor = {
       system: { pools: { hacking: { current: 9, max: 7 } } },
-      update: vi.fn(async () => {}),
+      update: vi.fn(saveDocument),
       rollDice: vi.fn(async () => ({ successes: 1 })),
     };
     const sheet = await loadSheet(actor);
@@ -115,11 +155,14 @@ describe("sheet save and reset regressions", () => {
     actor.system.pools.hacking.current = 2;
     await config.buttons.roll.callback(html);
     await result;
-    expect(actor.update).toHaveBeenCalledWith({ "system.pools.hacking.current": 0 });
+    expect(actor.update).toHaveBeenCalledWith(
+      { "system.pools.hacking.current": 0 },
+      { sr2PoolSpend: true },
+    );
     expect(actor.rollDice.mock.calls[0][0]).toBe(5);
   });
 
-  it("clears allocation checkboxes and dice with the casting dialog Reset button", async () => {
+  it("clears allocation checkboxes and dice with Clear picks", async () => {
     const actor = { system: { pools: { spell: { current: 6, max: 6 } } } };
     const sheet = await loadSheet(actor);
     let config;
@@ -145,6 +188,124 @@ describe("sheet save and reset regressions", () => {
     expect(html.find('input[name="pool-spell-dice"]').prop("disabled")).toBe(true);
     config.close();
     await result;
+  });
+});
+
+describe("live actor balances", () => {
+  function runner() {
+    return {
+      isOwner: true,
+      id: "runner",
+      uuid: "Actor.runner",
+      system: {
+        pools: {
+          hacking: { current: 0, max: 9 },
+          combat: { current: 6, max: 6 },
+          karma: { current: 0, total: 2 },
+        },
+        health: { stun: { value: 0, max: 10 } },
+      },
+      update: vi.fn(saveDocument),
+      rollDice: vi.fn(async () => ({ successes: 1 })),
+    };
+  }
+
+  it("keeps a dialog in sync through a Main reset and other edits, scoped to the actor UUID", async () => {
+    const actor = runner();
+    const sheet = await loadSheet(actor);
+    const roll = openTestRoll(sheet);
+    const check = roll.html.find('[name="pool-hacking"]');
+    const input = roll.html.find('[name="pool-hacking-dice"]');
+    expect(check.prop("disabled")).toBe(true);
+    await sheet._onResetAllPools({ preventDefault() {} });
+    expect(check.prop("disabled")).toBe(false);
+    expect(check.parent().text()).toContain("Hacking Pool (9/9)");
+    expect(input.attr("max")).toBe("4");
+    roll.pick("hacking", 4);
+    roll.pick("additional", 6);
+    actor.system.pools.hacking.current = 1;
+    for (const fn of Hooks.__get("updateActor"))
+      fn({ ...actor, uuid: "Scene.s.Token.t.Actor.runner" });
+    expect(input.val()).toBe("4");
+    for (const fn of Hooks.__get("updateActor")) fn(actor);
+    expect(input.val()).toBe("1");
+    expect(roll.html.find(".sr2-pool-notice").text()).toContain("reduced to 1");
+    actor.system.pools.hacking.max = 0;
+    for (const fn of Hooks.__get("deleteItem")) fn({ parent: actor });
+    expect(check.prop("checked")).toBe(false);
+    expect(input.prop("disabled")).toBe(true);
+    const result = await roll.submit();
+    expect(result.finalDicePool).toBe(10);
+    expect(actor.update).toHaveBeenCalledTimes(1);
+    expect(actor.rollDice.mock.calls[0][3].sources.filter((s) => s === "additional")).toHaveLength(
+      6,
+    );
+    for (const hook of ["updateActor", "createItem", "updateItem", "deleteItem"]) {
+      expect(Hooks.__get(hook)).toHaveLength(0);
+    }
+  });
+
+  it("refills from an open roll without restoring Karma and detaches listeners even on close", async () => {
+    const actor = runner();
+    const roll = openTestRoll(await loadSheet(actor));
+    roll.html.find(".sr2-refill-action-pools").trigger("click");
+    await vi.waitFor(() =>
+      expect(roll.html.find(".sr2-pool-notice").text()).toContain("Karma unchanged"),
+    );
+    expect(actor.update).toHaveBeenCalledWith(
+      { "system.pools.hacking.current": 9 },
+      { sr2ManualRefresh: true, sr2AutoRefreshPools: false },
+    );
+    expect(actor.system.pools.karma.current).toBe(0);
+    expect(roll.html.find('[name="pool-hacking"]').prop("disabled")).toBe(false);
+    roll.close();
+    expect(Hooks.__get("updateActor")).toHaveLength(0);
+  });
+
+  it("allows one spend per balance even with concurrent dialogs", async () => {
+    const actor = runner();
+    const sheet = await loadSheet(actor);
+    const a = openTestRoll(sheet);
+    const b = openTestRoll(sheet);
+    a.pick("combat", 5);
+    b.pick("combat", 5);
+    const [first, second] = await Promise.all([a.submit(), b.submit()]);
+    expect([first.finalDicePool, second.finalDicePool]).toEqual([9, 5]);
+    expect(actor.system.pools.combat.current).toBe(0);
+    expect(actor.rollDice.mock.calls[1][3].audit.adjustment).toContain("used 1");
+  });
+
+  it("stops on a canceled spend and releases the queue for the next roll", async () => {
+    const actor = runner();
+    const sheet = await loadSheet(actor);
+    actor.update.mockResolvedValueOnce(undefined);
+    const a = openTestRoll(sheet);
+    a.pick("combat", 2);
+    expect((await a.submit()).rolled).toBe(false);
+    expect(actor.rollDice).not.toHaveBeenCalled();
+    const b = openTestRoll(sheet);
+    b.pick("combat", 2);
+    expect((await b.submit()).finalDicePool).toBe(6);
+    expect(actor.system.pools.combat.current).toBe(4);
+  });
+
+  it("applies rapid relative edits from separate sheets to the latest saved value", async () => {
+    const actor = runner();
+    const sheet = await loadSheet(actor);
+    const second = new sheet.constructor(actor);
+    const event = (dataset) => ({
+      currentTarget: { dataset },
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    await Promise.all(
+      [sheet, second, sheet].flatMap((s) => [
+        s._onPoolAdjust(event({ pool: "combat", adjust: "-1" })),
+        s._onDamageAdjust(event({ damageType: "stun", adjust: "1" })),
+      ]),
+    );
+    expect(actor.system.pools.combat.current).toBe(3);
+    expect(actor.system.health.stun.value).toBe(3);
   });
 });
 

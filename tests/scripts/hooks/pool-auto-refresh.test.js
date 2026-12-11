@@ -44,6 +44,59 @@ describe("registerPoolAutoRefreshHooks", () => {
     );
   });
 
+  it("refreshes the next tied combatant once even when turn stays zero", async () => {
+    registerPoolAutoRefreshHooks();
+    const [refresh] = Hooks.__get("updateCombat");
+    const a = { id: "a", actor: { isOwner: true, update: vi.fn() } };
+    const actor = {
+      isOwner: true,
+      system: { pools: { combat: { current: 0, max: 5 } } },
+      update: vi.fn(async () => {
+        actor.system.pools.combat.current = 5;
+        return actor;
+      }),
+    };
+    const b = { id: "b", actor };
+    const state = { roundNumber: 1, currentPhase: 12, resolutionOrderIds: ["b"] };
+    const combat = {
+      started: true,
+      round: 1,
+      turn: 0,
+      combatant: a,
+      combatants: new Map([
+        ["a", a],
+        ["b", b],
+      ]),
+      flags: { shadowrun2e: { sr2: state } },
+    };
+    const original = game.users;
+    try {
+      game.users = { activeGM: { id: "gm" } };
+      const patch = { flags: { shadowrun2e: { sr2: { resolutionOrderIds: ["b"] } } } };
+      await refresh(combat, patch);
+      expect(actor.update).not.toHaveBeenCalled();
+      game.user = { id: "gm", isGM: true };
+      await refresh(combat, patch);
+      expect(actor.system.pools.combat.current).toBe(5);
+      actor.system.pools.combat.current = 3;
+      await refresh(combat, { turn: 0 });
+      expect(actor.system.pools.combat.current).toBe(3);
+      expect(a.actor.update).not.toHaveBeenCalled();
+      b.flags = { shadowrun2e: { sr2: { delayedToPhase: 8 } } };
+      state.currentPhase = 8;
+      await refresh(combat, { "flags.shadowrun2e.sr2.currentPhase": 8 });
+      combat.round = 2;
+      b.flags = {};
+      await refresh(combat, { round: 2 });
+      expect(actor.update).toHaveBeenCalledTimes(1);
+      state.roundNumber = 2;
+      await refresh(combat, { "flags.shadowrun2e.sr2": { roundNumber: 2 } });
+      expect(actor.update).toHaveBeenCalledTimes(2);
+    } finally {
+      game.users = original;
+    }
+  });
+
   it("skips refresh when disabled, not started, or irrelevant update", async () => {
     registerPoolAutoRefreshHooks();
     const [updateCombatHook] = Hooks.__get("updateCombat");

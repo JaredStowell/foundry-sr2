@@ -51,14 +51,18 @@ class Document {
       items: this.items.map((item) => item.toObject()),
     });
   }
-  async update(changes) {
-    for (const callback of Hooks.handlers.get("preUpdateActor") ?? [])
-      callback(this, changes, {}, game.user.id);
+  async update(changes, options = {}) {
+    const type = this.parent ? "Item" : "Actor";
+    for (const callback of Hooks.handlers.get(`preUpdate${type}`) ?? [])
+      if (callback(this, changes, options, game.user.id) === false) return;
     for (const [key, value] of Object.entries(changes)) {
       if (key.includes(".")) setProperty(this, key, clone(value));
       else this[key] = value && typeof value === "object" ? mergeObject(this[key], value) : value;
     }
     this.prepareDerivedData?.();
+    this.parent?.prepareDerivedData?.();
+    for (const callback of Hooks.handlers.get(`update${type}`) ?? [])
+      callback(this, changes, options, game.user.id);
     return this;
   }
   getFlag(scope, key) {
@@ -175,7 +179,9 @@ Object.assign(globalThis, {
       if (!handlers.has(name)) handlers.set(name, []);
       handlers.get(name).push(callback);
     },
-    off() {},
+    off(name, callback) {
+      handlers.set(name, (handlers.get(name) ?? []).filter((handler) => handler !== callback));
+    },
     callAll() {},
   },
   foundry: {

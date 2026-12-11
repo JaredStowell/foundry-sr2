@@ -60,6 +60,13 @@ globalThis.Hooks = {
     if (!hookHandlers.has(eventName)) hookHandlers.set(eventName, []);
     hookHandlers.get(eventName).push(callback);
   }),
+  off: vi.fn((eventName, callback) => {
+    const handlers = hookHandlers.get(eventName) ?? [];
+    hookHandlers.set(
+      eventName,
+      handlers.filter((handler) => handler !== callback),
+    );
+  }),
   __get(eventName) {
     return hookHandlers.get(eventName) || [];
   },

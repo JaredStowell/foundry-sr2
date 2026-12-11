@@ -67,7 +67,11 @@ describe("sr2CanUserUpdateActor", () => {
 
 describe("sr2RefreshActionPools", () => {
   it("updates actor pools and tags update options", async () => {
-    const update = vi.fn().mockResolvedValue(undefined);
+    const update = vi.fn(async (changes) => {
+      for (const [key, value] of Object.entries(changes))
+        foundry.utils.setProperty(actor, key, value);
+      return actor;
+    });
     const actor = {
       isOwner: true,
       system: {
@@ -85,6 +89,17 @@ describe("sr2RefreshActionPools", () => {
       { "system.pools.combat.current": 3 },
       { diff: false, sr2AutoRefreshPools: true },
     );
+  });
+
+  it("does not claim a canceled or ignored refresh succeeded", async () => {
+    const actor = {
+      isOwner: true,
+      system: { pools: { combat: { current: 1, max: 3 } } },
+      update: vi.fn(),
+    };
+    expect(await sr2RefreshActionPools(actor)).toBe(false);
+    actor.update.mockResolvedValue(actor);
+    expect(await sr2RefreshActionPools(actor)).toBe(false);
   });
 
   it("skips update when nothing changed", async () => {

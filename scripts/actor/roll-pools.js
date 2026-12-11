@@ -1,0 +1,111 @@
+import { sr2ActorPools, sr2RefreshActionPools } from "../pools.js";
+import { sr2QueueActorEdit, sr2SameDocument, sr2WriteValues } from "./document-writes.js";
+
+export function sr2RollPoolLimit(pool, caps) {
+  if (pool.isUnlimited) return Infinity;
+  const cap = Number(caps[pool.key]);
+  return Math.max(0, Number.isFinite(cap) ? Math.min(pool.current, cap) : pool.current);
+}
+
+function controls(html, key) {
+  return {
+    check: html.find(`input[name="pool-${key}"]`),
+    input: html.find(`input[name="pool-${key}-dice"]`),
+  };
+}
+
+export function sr2BindRollPools(html, actor, pools, caps) {
+  const updateControls = () => {
+    const balances = sr2ActorPools(actor);
+    const adjusted = [];
+    for (const pool of pools) {
+      if (!pool.isActorPool) continue;
+      const live = balances.find((p) => p.key === pool.key);
+      Object.assign(pool, live ?? { current: 0, max: 0 });
+      const { check, input } = controls(html, pool.key);
+      const max = sr2RollPoolLimit(pool, caps);
+      check.siblings(".pool-label").text(`${pool.name} (${pool.current}/${pool.max})`);
+      check.prop("disabled", !max).attr("title", max ? "" : "No dice available");
+      input.attr("max", max);
+      if (Number(input.val()) > max) {
+        input.val(max);
+        adjusted.push(`${pool.name} reduced to ${max}`);
+      }
+      if (!max) check.prop("checked", false);
+      input.prop("disabled", !check.prop("checked"));
+    }
+    html.find(".sr2-pool-notice").text(adjusted.join(" · "));
+  };
+
+  html.find(".reset-pool-dice").on("click", () => {
+    html.find(".pool-checkbox").prop("checked", false);
+    html.find(".pool-dice-input").prop("disabled", true).val(0);
+    html.find(".sr2-pool-notice").text("");
+    updateControls();
+  });
+  html.find(".sr2-refill-action-pools").on("click", async (event) => {
+    const button = $(event.currentTarget).prop("disabled", true);
+    const saved = await sr2RefreshActionPools(actor, { sr2ManualRefresh: true });
+    const full = sr2ActorPools(actor).every(
+      (pool) => pool.key === "karma" || pool.current === pool.max,
+    );
+    updateControls();
+    button.prop("disabled", false);
+    html
+      .find(".sr2-pool-notice")
+      .text(
+        saved || full
+          ? "Action pools full. Karma unchanged."
+          : "Could not confirm the refill. Check the actor.",
+      );
+  });
+
+  const onActor = (doc) => {
+    if (sr2SameDocument(doc, actor)) updateControls();
+  };
+  const onItem = (item) => onActor(item.parent);
+  const watch = [
+    ["updateActor", onActor],
+    ...["createItem", "updateItem", "deleteItem"].map((hook) => [hook, onItem]),
+  ];
+  for (const [hook, fn] of watch) Hooks.on(hook, fn);
+  updateControls();
+  return () => {
+    for (const [hook, fn] of watch) Hooks.off?.(hook, fn);
+  };
+}
+
+// Freeze only the user's request on submit. Read tracked balances when this
+// actor reaches the front of the queue, even with two open roll dialogs.
+export async function sr2SpendRollPools(html, actor, pools, caps) {
+  const requests = [];
+  for (const pool of pools) {
+    const { check, input } = controls(html, pool.key);
+    if (!check.is(":checked")) continue;
+    const requested = Math.max(0, Number.parseInt(input.val(), 10) || 0);
+    if (requested) requests.push({ pool, requested });
+  }
+
+  return sr2QueueActorEdit(actor, async () => {
+    if (actor.isToken && actor.token?.actor !== actor) throw new Error("The token actor changed");
+    const balances = sr2ActorPools(actor);
+    const poolsUsed = [];
+    const adjustments = [];
+    const changes = {};
+    let totalPoolDice = 0;
+    for (const { pool, requested } of requests) {
+      const source = pool.isActorPool ? balances.find((entry) => entry.key === pool.key) : pool;
+      const dice = source ? Math.min(requested, sr2RollPoolLimit(source, caps)) : 0;
+      if (dice !== requested) adjustments.push(`${pool.name} requested ${requested}, used ${dice}`);
+      if (!dice) continue;
+      if (source.isActorPool) changes[`system.pools.${source.key}.current`] = source.current - dice;
+      poolsUsed.push({ pool: source, dice });
+      totalPoolDice += dice;
+    }
+    if (Object.keys(changes).length) {
+      const confirmed = await sr2WriteValues(actor, changes, "Pool spend", { sr2PoolSpend: true });
+      if (!confirmed) return null;
+    }
+    return { poolsUsed, totalPoolDice, adjustments };
+  });
+}
