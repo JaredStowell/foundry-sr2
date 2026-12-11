@@ -31,6 +31,7 @@ describe("registerChatCommandHooks", () => {
     expect(globalThis.ChatLog.CHAT_COMMANDS.rtn).toEqual({
       rgx: expect.any(RegExp),
       fn: expect.any(Function),
+      isRoll: true,
     });
   });
 
@@ -79,7 +80,7 @@ describe("registerChatCommandHooks", () => {
 
     expect(handled).toBe(false);
     expect(globalThis.Roll).toHaveBeenCalledWith("1d6+4");
-    expect(evaluate).toHaveBeenCalledWith({ async: true });
+    expect(evaluate).toHaveBeenCalledWith();
     expect(toMessage).toHaveBeenCalledTimes(1);
   });
 });
@@ -143,7 +144,7 @@ describe("sr2HandleRtnChatMessage", () => {
 
     await vi.waitFor(() => {
       expect(globalThis.Roll).toHaveBeenCalledWith("1d6+4");
-      expect(evaluate).toHaveBeenCalledWith({ async: true });
+      expect(evaluate).toHaveBeenCalledWith();
       expect(toMessage).toHaveBeenCalledTimes(1);
     });
 
@@ -190,5 +191,105 @@ describe("sr2CountRtnSuccesses", () => {
         5,
       ),
     ).toBe(2);
+  });
+});
+
+describe("chat input through the registered expression and handler", () => {
+  async function dispatch(text, dice, options = {}) {
+    const registry = {};
+    const toMessage = vi.fn();
+    const Roll = vi.fn(() => ({ evaluate: vi.fn(), dice, total: 15, toMessage }));
+    const prior = { ...foundry };
+    try {
+      foundry.dice = { Roll };
+      foundry.applications = { sidebar: { tabs: { ChatLog: { CHAT_COMMANDS: registry } } } };
+      registerChatCommandHooks();
+      const { rgx, fn } = registry.rtn;
+      expect(rgx.test("/rtnother 6 4")).toBe(false);
+      const match = text.match(rgx);
+      expect(match).not.toBeNull();
+      const speaker = { alias: "Player", token: "one", actor: "runner" };
+      expect(await fn("rtn", match, { speaker }, options)).toBe(false);
+      return { Roll, toMessage, speaker };
+    } finally {
+      foundry.dice = prior.dice;
+      foundry.applications = prior.applications;
+    }
+  }
+
+  it.each(["/rtn 3 4", "/RTN 3d6 4"])(
+    "rolls %s once, retaining speaker and message mode",
+    async (text) => {
+      const { Roll, toMessage, speaker } = await dispatch(
+        text,
+        [{ results: [{ result: 4 }, { result: 5 }, { result: 6, discarded: true }] }],
+        { messageMode: "blind" },
+      );
+      expect(Roll).toHaveBeenCalledWith("3d6");
+      expect(toMessage).toHaveBeenCalledTimes(1);
+      expect(toMessage).toHaveBeenCalledWith(expect.objectContaining({ speaker }), {
+        messageMode: "blind",
+      });
+      expect(toMessage.mock.calls[0][0].flags.shadowrun2e.rtn.successes).toBe(2);
+    },
+  );
+
+  it("counts a chain of sixes as one die and never adds separate dice to reach a high TN", async () => {
+    const { Roll, toMessage } = await dispatch("/rtn 3d6 10", [
+      { total: 14 },
+      { total: 8 },
+      { total: 5 },
+    ]);
+    expect(Roll).toHaveBeenCalledWith("1d6x6 + 1d6x6 + 1d6x6");
+    expect(toMessage.mock.calls[0][0].flags.shadowrun2e.rtn).toMatchObject({
+      formula: "3d6",
+      targetNumber: 10,
+      successes: 1,
+    });
+  });
+
+  it("opens a prompt for a bare command and waits for Roll", async () => {
+    let config;
+    vi.stubGlobal(
+      "Dialog",
+      class {
+        constructor(data) {
+          config = data;
+        }
+        render() {}
+      },
+    );
+    try {
+      const { toMessage } = await dispatch("/rtn", [{ results: [6, 5] }]);
+      expect(toMessage).not.toHaveBeenCalled();
+      globalThis.Roll = vi.fn(() => ({
+        evaluate: vi.fn(),
+        dice: [{ results: [6, 5] }],
+        toMessage,
+      }));
+      await config.buttons.roll.callback({
+        find: (sel) => ({ val: () => (sel.includes("formula") ? "2" : "5") }),
+      });
+      expect(toMessage).toHaveBeenCalledTimes(1);
+      expect(toMessage.mock.calls[0][0].flags.shadowrun2e.rtn.successes).toBe(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(["/rtn 0 4", "/rtn 1000000 9", "/rtn 2d6 1", "/rtn 2d6 nope"])(
+    "rejects %s without posting",
+    async (text) => {
+      const { Roll, toMessage } = await dispatch(text, []);
+      expect(Roll).not.toHaveBeenCalled();
+      expect(toMessage).not.toHaveBeenCalled();
+      expect(ui.notifications.warn).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("reports a formula with no dice rather than returning a misleading 0", async () => {
+    const { toMessage } = await dispatch("/rtn 2 + 3 4", []);
+    expect(toMessage).not.toHaveBeenCalled();
+    expect(ui.notifications.warn).toHaveBeenCalledTimes(1);
   });
 });

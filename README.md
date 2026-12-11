@@ -40,6 +40,14 @@ A game system for playing Shadowrun, Second Edition (SR2) in Foundry Virtual Tab
 - Spell casting with Force and Drain resistance
 - Cyberware/bioware installation with Essence and Bio Index tracking
 
+### Target number rolls in chat
+
+Enter `/rtn` for a prompt. Both `/rtn 6 4` and `/rtn 6d6 4` roll six dice against TN 4.
+Plain d6 pools continue sixes above TN 6 and count at most one success per original die.
+For a custom Foundry formula such as `/rtn 4d6kh3 5`, the last number is the TN.
+Only active die results count toward successes. Arithmetic modifiers affect the displayed total.
+Chat rolls do not spend any actor pools.
+
 ### Tools & Data
 
 - Item Browser for adding cyberware, bioware, spells, adept powers, totems, weapons, armor, and gear

@@ -218,6 +218,7 @@ Hooks.once("init", async function () {
 
   // Register system settings
   registerSystemSettings();
+  registerChatCommandHooks();
 
   // Preload Handlebars templates
   preloadHandlebarsTemplates();
@@ -242,7 +243,6 @@ registerActorCreateDialogHooks(sr2EnhanceActorCreateDialog);
 /* -------------------------------------------- */
 
 registerActorRuleHooks({ syncFreeLanguageSkills: sr2SyncFreeLanguageSkills });
-registerChatCommandHooks();
 
 /* -------------------------------------------- */
 /*  Follower Archetype Bootstrap                */
