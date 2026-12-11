@@ -1,4 +1,5 @@
 import { sr2ActorPools, sr2RefreshActionPools } from "../pools.js";
+import { sr2AuditIssue } from "../audit/history.js";
 import { sr2QueueActorEdit, sr2SameDocument, sr2WriteValues } from "./document-writes.js";
 
 export function sr2RollPoolLimit(pool, caps) {
@@ -77,7 +78,7 @@ export function sr2BindRollPools(html, actor, pools, caps) {
 
 // Freeze only the user's request on submit. Read tracked balances when this
 // actor reaches the front of the queue, even with two open roll dialogs.
-export async function sr2SpendRollPools(html, actor, pools, caps) {
+export async function sr2RollWithPools(html, actor, pools, caps, roll) {
   const requests = [];
   for (const pool of pools) {
     const { check, input } = controls(html, pool.key);
@@ -106,6 +107,49 @@ export async function sr2SpendRollPools(html, actor, pools, caps) {
       const confirmed = await sr2WriteValues(actor, changes, "Pool spend", { sr2PoolSpend: true });
       if (!confirmed) return null;
     }
-    return { poolsUsed, totalPoolDice, adjustments };
+    // Keep this client's edits in order until the roll has a result. A roll
+    // with zero successes is a result and consumes its dice as usual.
+    try {
+      const result = await roll({ poolsUsed, totalPoolDice, adjustments });
+      if (!result?.rollResult) throw new Error("No roll result");
+      return { ...result, poolsUsed };
+    } catch (error) {
+      console.error("SR2E | Roll failed", error);
+      const tracked = poolsUsed.filter(({ pool }) => pool.isActorPool);
+      let message = "Roll failed. No tracked dice were spent.";
+      if (tracked.length) {
+        const refunded = await refundFailedRoll(actor, tracked);
+        message = refunded
+          ? "Roll failed. Tracked dice were returned."
+          : "Roll failed. Check the changed pool balance with the GM before retrying.";
+      }
+      sr2AuditIssue(actor, "Roll failed", message);
+      ui.notifications.error(message);
+      return { rolled: false };
+    }
   });
+}
+
+async function refundFailedRoll(actor, tracked) {
+  const balances = sr2ActorPools(actor);
+  const refund = {};
+  let complete = true;
+  for (const { pool, dice } of tracked) {
+    const live = balances.find((entry) => entry.key === pool.key);
+    // A different client may have spent, refilled or altered the maximum
+    // during the roll. Never restore an old snapshot over that change.
+    if (live?.current !== pool.current - dice || live?.max !== pool.max) {
+      complete = false;
+      continue;
+    }
+    refund[`system.pools.${pool.key}.current`] = pool.current;
+  }
+  if (!Object.keys(refund).length) return false;
+  try {
+    const saved = await sr2WriteValues(actor, refund, "Pool refund", { sr2PoolRefund: true });
+    return saved && complete;
+  } catch (error) {
+    console.warn("SR2E | Roll refund unconfirmed", error);
+    return false;
+  }
 }

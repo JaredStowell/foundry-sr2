@@ -770,6 +770,29 @@ describe("character creation e2e flow (vitest integration)", () => {
     );
   });
 
+  it("finalizes once from two windows and only announces a confirmed save", async () => {
+    const { SR2Actor, SR2ActorSheet } = await loadCharacterClasses();
+    const actor = createCharacterActorDocument(SR2Actor, {
+      system: { creation: { startingNuyen: 5000, resourcesFinalized: false } },
+    });
+    const first = createSheet(SR2ActorSheet, actor);
+    const second = createSheet(SR2ActorSheet, actor);
+    const event = { preventDefault() {}, stopPropagation() {} };
+    actor.update.mockResolvedValueOnce(undefined);
+    expect(await first._onCompleteCreation(event)).toBe(false);
+    expect(first._isCreationMode()).toBe(true);
+    expect(ui.notifications.info).not.toHaveBeenCalled();
+    actor.update.mockClear();
+    const results = await Promise.all([
+      first._onCompleteCreation(event), second._onCompleteCreation(event),
+    ]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(actor.update).toHaveBeenCalledOnce();
+    expect(ui.notifications.info).toHaveBeenCalledOnce();
+    expect(actor.system.creation.resourcesFinalized).toBe(true);
+    expect(actor.update.mock.calls[0][1]).toEqual({ sr2CompleteCreation: true });
+  });
+
   it("allows completing creation even when attribute, skill, or force budgets are overspent", async () => {
     const { SR2Actor, SR2ActorSheet } = await loadCharacterClasses();
     const actor = createCharacterActorDocument(SR2Actor, {

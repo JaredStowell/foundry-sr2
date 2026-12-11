@@ -567,7 +567,11 @@ describe("combat encounter e2e flow", () => {
     expect(result.finalTargetNumber).toBe(25);
     expect(actor.rollDice).toHaveBeenCalledWith(6, 25, expect.stringContaining("Base TN 4 +21"), {
       sources: ["base", "base", "base", "base", "base", "base"],
-      audit: { title: "Ranged Attack", adjustment: "" },
+      audit: {
+        title: "Ranged Attack",
+        adjustment: "",
+        modifierDetails: expect.arrayContaining(["Cover: +4", "Wounds: +2", "Called Shot: +4"]),
+      },
     });
     expect(ChatMessage.create).toHaveBeenCalledWith(
       expect.objectContaining({

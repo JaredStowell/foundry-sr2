@@ -368,6 +368,63 @@ describe("live actor balances", () => {
     expect(actor.system.pools.combat.current).toBe(4);
   });
 
+  it("returns only the failed roll's tracked dice before processing the next dialog", async () => {
+    const actor = runner();
+    actor.system.pools.karma.current = 2;
+    const sheet = await loadSheet(actor);
+    const failed = openTestRoll(sheet);
+    const next = openTestRoll(sheet);
+    failed.pick("combat", 5);
+    failed.pick("karma", 1);
+    failed.pick("additional", 6);
+    next.pick("combat", 5);
+    actor.rollDice
+      .mockRejectedValueOnce(new Error("Roll unavailable"))
+      .mockResolvedValueOnce({ successes: 0 });
+    const [a, b] = await Promise.all([failed.submit(), next.submit()]);
+    expect(a.rolled).toBe(false);
+    expect(b).toMatchObject({ rolled: true, finalDicePool: 9, rollResult: { successes: 0 } });
+    expect(actor.update).toHaveBeenNthCalledWith(
+      2,
+      { "system.pools.combat.current": 6, "system.pools.karma.current": 2 },
+      { sr2PoolRefund: true },
+    );
+    expect(actor.system.pools.combat.current).toBe(1);
+    expect(actor.system.pools.karma.current).toBe(2);
+  });
+
+  it("preserves a GM edit during a failed roll and warns when a refund needs review", async () => {
+    const actor = runner();
+    actor.system.pools.karma.current = 2;
+    const roll = openTestRoll(await loadSheet(actor));
+    roll.pick("combat", 3);
+    roll.pick("karma", 1);
+    actor.rollDice.mockImplementationOnce(async () => {
+      actor.system.pools.combat.current = 2;
+      throw new Error("Chat unavailable");
+    });
+    expect((await roll.submit()).rolled).toBe(false);
+    expect(actor.system.pools.combat.current).toBe(2);
+    expect(actor.system.pools.karma.current).toBe(2);
+    expect(ui.notifications.error).toHaveBeenCalledWith(expect.stringContaining("with the GM"));
+  });
+
+  it("never announces a canceled refund or refunds untracked dice", async () => {
+    const actor = runner();
+    const sheet = await loadSheet(actor);
+    actor.rollDice.mockResolvedValue(undefined);
+    actor.update.mockImplementationOnce(saveDocument).mockResolvedValueOnce(undefined);
+    const a = openTestRoll(sheet);
+    a.pick("combat", 3);
+    expect((await a.submit()).rolled).toBe(false);
+    expect(ui.notifications.error).toHaveBeenCalledWith(expect.stringContaining("with the GM"));
+    const b = openTestRoll(sheet);
+    b.pick("additional", 4);
+    expect((await b.submit()).rolled).toBe(false);
+    expect(actor.update).toHaveBeenCalledTimes(2);
+    expect(actor.system.pools.combat.current).toBe(3);
+  });
+
   it("applies rapid relative edits from separate sheets to the latest saved value", async () => {
     const actor = runner();
     const sheet = await loadSheet(actor);

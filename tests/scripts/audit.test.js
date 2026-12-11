@@ -59,7 +59,7 @@ describe("roll audit", () => {
           { source: "focus-specific-private", results: [5] },
         ],
       },
-      { adjustment: "Magic Pool requested 3, used 1" },
+      { adjustment: "Magic Pool requested 3, used 1", modifierDetails: ["Wounds: +2"] },
     );
     const row = sr2MessageEvent({ ...visible, flags, content: "do not retain this" });
     expect(row).toMatchObject({
@@ -72,12 +72,13 @@ describe("roll audit", () => {
     expect(row.details.join(" ")).toContain("Base 1 + Additional 1 + Magic 1 + Specific focus 1");
     expect(row.details.join(" ")).toContain("6+4, 1, 2, 5");
     expect(row.details).toContain("Magic Pool requested 3, used 1");
+    expect(row.details).toContain("Wounds: +2");
     expect(JSON.stringify(row)).not.toMatch(/private|retain/);
   });
 
   it("uses the real roll handler and applies the selected chat mode to the original message", async () => {
     vi.stubGlobal("Actor", class {});
-    const create = vi.fn();
+    const create = vi.fn(async () => visible);
     const applyMode = vi.fn((data, mode) => ({ ...data, mode }));
     vi.stubGlobal("ChatMessage", { create, getSpeaker: () => visible.speaker, applyMode });
     vi.stubGlobal("foundry", {
@@ -106,6 +107,10 @@ describe("roll audit", () => {
     });
     await SR2Actor.prototype.rollDice.call(actor, 1, 4, "Silent", { suppressChat: true });
     expect(create).toHaveBeenCalledTimes(1);
+    create.mockResolvedValueOnce(undefined);
+    await expect(SR2Actor.prototype.rollDice.call(actor, 1, 4, "Canceled")).rejects.toThrow(
+      "The roll message was not created",
+    );
   });
 
   it("uses the /rtn card once even with a native Foundry Roll", () => {
@@ -146,6 +151,25 @@ describe("roll audit", () => {
 describe("confirmed document history", () => {
   const update = (doc, changes, options, previous, type = "Actor") =>
     sr2DocumentEvent({ type, verb: "updated", doc, changes, previous, options, userId: "gm" });
+
+  it("shows the creation roll separately from final cash on an owned character", () => {
+    actor.system.creation = {
+      resourcesFinalized: true,
+      startingCashRoll: 8000,
+      startingCashFinal: 11000,
+    };
+    const row = update(
+      actor,
+      { "system.creation.startingCashRoll": 8000 },
+      { sr2CompleteCreation: true },
+    );
+    expect(row.kind).toBe("Rolls");
+    expect(row.summary).toBe("3d6 × ¥1,000 = ¥8000 · Starting cash ¥11000");
+    actor.isOwner = false;
+    expect(
+      update(actor, { "system.creation.startingCashRoll": 8000 }, { sr2CompleteCreation: true }),
+    ).toBeNull();
+  });
 
   it("identifies a sponsored purchase without copying private flags or unrelated actor data", () => {
     const doc = {

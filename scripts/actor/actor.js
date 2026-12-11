@@ -509,7 +509,8 @@ export class SR2Actor extends Actor {
           { title, ...result },
         ),
       };
-      await ChatMessage.create(sr2ApplyMessageMode(chatData));
+      const message = await ChatMessage.create(sr2ApplyMessageMode(chatData));
+      if (!message) throw new Error("The roll message was not created");
     }
     return result;
   }

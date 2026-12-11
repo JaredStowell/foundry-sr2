@@ -47,6 +47,7 @@ export function sr2RollFlags(actor, title, result, context = {}) {
           .join(", ")
           .slice(0, 400),
         adjustment: short(context.adjustment),
+        modifiers: (context.modifierDetails ?? []).slice(0, 20).map((line) => short(line)),
       },
     },
   };
@@ -102,6 +103,9 @@ export function sr2MessageEvent(message) {
         `${roll.dicePool > 50 ? "First 50 dice" : "Dice"}  ${short(roll.dice, 400)}`,
       );
     if (roll.adjustment) row.details.push(short(roll.adjustment));
+    if (Array.isArray(roll.modifiers)) {
+      for (const line of roll.modifiers.slice(0, 20)) row.details.push(short(line));
+    }
   } else if (rtn) {
     row.title = `/rtn ${short(rtn.formula)} ${Number(rtn.targetNumber)}`;
     row.summary = `${successCount(Number(rtn.successes))} · Total ${Number(rtn.total)}`;

@@ -14,6 +14,9 @@ const fields = {
   "magic.physicalAdept": "Physical adept",
   "creation.resourcesFinalized": "Resources finalized",
   "creation.startingNuyen": "Starting nuyen",
+  "creation.startingCashRoll": "Starting cash roll",
+  "creation.startingCashFromUnspent": "Unspent funds converted",
+  "creation.startingCashFinal": "Starting cash",
   "spellLock.enabled": "Sustained",
   "ammo.value": "Ammo",
   "ammo.current": "Ammo",
@@ -197,10 +200,19 @@ export function sr2DocumentEvent({
   row.details = updated ? summarizeChanges(doc, changes, previous) : [];
   if (type === "Actor") {
     row.kind = actorCategory(row.details);
-    if (options.sr2AutoRefreshPools) row.title = "Action pools refreshed";
+    if (options.sr2CompleteCreation && doc.system?.creation?.resourcesFinalized) {
+      row.kind = "Rolls";
+      row.title = "Character creation completed";
+      const { startingCashRoll, startingCashFinal } = doc.system.creation;
+      row.details.unshift(
+        `3d6 × ¥1,000 = ¥${startingCashRoll}`,
+        `Starting cash ¥${startingCashFinal}`,
+      );
+    } else if (options.sr2AutoRefreshPools) row.title = "Action pools refreshed";
     else if (options.sr2ManualRefresh) row.title = "Action pools refilled";
     else if (options.sr2PoolReset) row.title = "Pools reset";
     else if (options.sr2PoolSpend) row.title = "Dice spent";
+    else if (options.sr2PoolRefund) row.title = "Dice returned after failed roll";
     else if (row.kind === "Pools") row.title = "Pool adjusted";
     else if (row.kind === "Damage") row.title = "Condition changed";
     else if (row.kind === "Resources") row.title = "Resources changed";

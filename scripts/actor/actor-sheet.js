@@ -29,7 +29,7 @@ import { SR2AuditLog } from "../audit/viewer.js";
 import { sr2ActorPools, sr2CanUserUpdateActor, SR2_ALL_POOL_KEYS } from "../pools.js";
 import { sr2QueueActorEdit, sr2SameDocument, sr2SaveSheetFields, sr2WriteValues } from "./document-writes.js";
 import { sr2FundedItems } from "./purchases.js";
-import { sr2BindRollPools, sr2RollPoolLimit, sr2SpendRollPools } from "./roll-pools.js";
+import { sr2BindRollPools, sr2RollPoolLimit, sr2RollWithPools } from "./roll-pools.js";
 import {
   ensureEncounterCombatant,
   rollEncounterInitiative,
@@ -1371,6 +1371,16 @@ export class SR2ActorSheet extends ActorSheet {
     event.preventDefault();
     event.stopPropagation();
 
+    try {
+      return await sr2QueueActorEdit(this.actor, () => this._finishCreation());
+    } catch (error) {
+      console.warn("SR2E | Could not finalize creation", error);
+      ui.notifications.error("Creation could not be confirmed. Review the character before retrying.");
+      return false;
+    }
+  }
+
+  async _finishCreation() {
     if (this.actor.type !== "character" || !this._isCreationMode()) return false;
 
     const contactLevelsEnabled = Boolean(sr2GetSystemSetting("contactLevels", false));
@@ -1434,20 +1444,17 @@ export class SR2ActorSheet extends ActorSheet {
       return false;
     }
 
-    const completion = sr2BuildCreationCompletionSummary({
-      system: this.actor.system,
-      items: this.actor.items,
-      metatype,
-      budgetOptions,
-    });
-
-    const RollCtor = globalThis.Roll;
+    const RollCtor = globalThis.foundry?.dice?.Roll ?? globalThis.Roll;
     if (!RollCtor) {
       ui.notifications.error("Foundry Roll is unavailable, so creation cannot be completed.");
       return false;
     }
 
-    const startingCashRoll = await new RollCtor("3d6 * 1000").evaluate({ async: true });
+    const startingCashRoll = await new RollCtor("3d6 * 1000").evaluate();
+    if (!this._isCreationMode() || !Number.isFinite(startingCashRoll?.total)) {
+      ui.notifications.error("Check the current creation state and starting cash before retrying.");
+      return false;
+    }
     const finalized = sr2BuildCreationCompletionSummary({
       system: this.actor.system,
       items: this.actor.items,
@@ -1467,7 +1474,7 @@ export class SR2ActorSheet extends ActorSheet {
     const moreMetahumans = Boolean(sr2GetSystemSetting("moreMetahumans", false));
     const startingKarmaPool = sr2ComputeStartingKarmaPool(metatype, { moreMetahumans });
 
-    await this.actor.update({
+    const confirmed = await sr2WriteValues(this.actor, {
       "system.resources.nuyen": finalNuyen,
       "system.pools.karma.current": startingKarmaPool,
       "system.pools.karma.total": startingKarmaPool,
@@ -1483,7 +1490,11 @@ export class SR2ActorSheet extends ActorSheet {
       "system.creation.startingCashFromUnspent": finalized.startingCashFromUnspent,
       "system.creation.startingCashRoll": finalized.startingCashRoll,
       "system.creation.startingCashFinal": finalized.startingCashFinal,
-    });
+    }, "Complete creation", { sr2CompleteCreation: true });
+    if (!confirmed) {
+      ui.notifications.error("Creation could not be confirmed. Review the character before retrying.");
+      return false;
+    }
 
     ui.notifications.info(
       `Character creation completed. Starting cash: ¥${finalNuyen}. Karma Pool: ${startingKarmaPool}.`,
@@ -2326,8 +2337,7 @@ export class SR2ActorSheet extends ActorSheet {
                 if (isRolling || isResolved) return;
                 isRolling = true;
                 try {
-                  const baseTargetNumber = parseInt(html.find("#target-number").val());
-                  let finalDicePool = dicePool;
+                  const baseTargetNumber = parseInt(html.find("#target-number").val(), 10) || defaultTN;
 
                   // Calculate ranged combat modifiers if applicable
                   let tnModifier = 0;
@@ -2368,52 +2378,43 @@ export class SR2ActorSheet extends ActorSheet {
 
                   const finalTargetNumber = Math.max(2, baseTargetNumber + tnModifier);
 
-                  const spend = await sr2SpendRollPools(html, rollActor, availablePools, poolCaps);
-                  if (!spend) {
+                  const result = await sr2RollWithPools(
+                    html, rollActor, availablePools, poolCaps,
+                    async ({ poolsUsed, totalPoolDice, adjustments }) => {
+                      if (adjustments.length) ui.notifications.warn(adjustments.join(" · "));
+                      const base = Number(dicePool) || 0;
+                      const finalDicePool = Math.max(1, base + totalPoolDice);
+                      let finalTitle = `${title} (TN ${finalTargetNumber})`;
+                      if (tnModifier !== 0) {
+                        finalTitle += ` [Base TN ${baseTargetNumber} ${tnModifier >= 0 ? "+" : ""}${tnModifier}]`;
+                      }
+                      if (poolsUsed.length) {
+                        const poolInfo = poolsUsed.map(({ pool, dice }) => `${dice} ${pool.name}`).join(", ");
+                        finalTitle += ` [+${totalPoolDice} from ${poolInfo}]`;
+                      }
+
+                      const sources = Array(Math.max(0, Math.trunc(base))).fill("base");
+                      for (const { pool, dice } of poolsUsed) {
+                        for (let i = 0; i < dice && sources.length < finalDicePool; i++) sources.push(pool.key);
+                      }
+                      while (sources.length < finalDicePool) sources.push("base");
+                      const rollResult = await rollActor.rollDice(
+                        finalDicePool, finalTargetNumber, finalTitle,
+                        { sources, audit: { title, adjustment: adjustments.join(" · "), modifierDetails } },
+                      );
+                      return { rollResult, finalDicePool };
+                    },
+                  );
+                  if (!result) {
                     ui.notifications.error("Pool spend was not confirmed. Check the actor before rolling again.");
                     finish({ rolled: false });
                     return;
                   }
-                  const { poolsUsed, totalPoolDice, adjustments } = spend;
-                  if (adjustments.length) ui.notifications.warn(adjustments.join(" · "));
-                  finalDicePool = Math.max(1, (Number(dicePool) || 0) + totalPoolDice);
-
-                  // Create enhanced title with pool info and modifiers
-                  let finalTitle = `${title} (TN ${finalTargetNumber})`;
-                  if (tnModifier !== 0) {
-                    finalTitle += ` [Base TN ${baseTargetNumber} ${tnModifier >= 0 ? "+" : ""}${tnModifier}]`;
+                  if (!result.rollResult) {
+                    finish({ rolled: false });
+                    return;
                   }
-                  if (poolsUsed.length > 0) {
-                    const poolInfo = poolsUsed
-                      .map(({ pool, dice }) => `${dice} ${pool.name}`)
-                      .join(", ");
-                    finalTitle += ` [+${totalPoolDice} from ${poolInfo}]`;
-                  }
-
-                  // Roll the dice
-                  const unclampedDicePool = (Number(dicePool) || 0) + totalPoolDice;
-                  let sources = [];
-                  if (unclampedDicePool <= 0) {
-                    sources = ["base"];
-                  } else {
-                    for (let i = 0; i < Math.max(0, Number(dicePool) || 0); i++) {
-                      sources.push("base");
-                    }
-                    for (const { pool, dice } of poolsUsed) {
-                      for (let i = 0; i < dice; i++) {
-                        sources.push(pool.key);
-                      }
-                    }
-                  }
-                  while (sources.length < finalDicePool) sources.push("base");
-                  if (sources.length > finalDicePool) sources = sources.slice(0, finalDicePool);
-
-                  const rollResult = await rollActor.rollDice(
-                    finalDicePool,
-                    finalTargetNumber,
-                    finalTitle,
-                    { sources, audit: { title, adjustment: adjustments.join(" · ") } },
-                  );
+                  const { rollResult, finalDicePool, poolsUsed } = result;
 
                   // Show modifier breakdown in chat if there were ranged modifiers
                   if (isRangedAttack && modifierDetails.length > 0) {
@@ -2430,7 +2431,11 @@ export class SR2ActorSheet extends ActorSheet {
                     </div>
                   `,
                     };
-                    ChatMessage.create(sr2ApplyMessageMode(modifierChatData));
+                    try {
+                      await ChatMessage.create(sr2ApplyMessageMode(modifierChatData));
+                    } catch (error) {
+                      console.warn("SR2E | Could not post modifier breakdown", error);
+                    }
                   }
 
                   finish({
