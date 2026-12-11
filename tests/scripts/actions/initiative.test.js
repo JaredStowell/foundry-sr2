@@ -142,6 +142,39 @@ describe("initiative helpers", () => {
     expect(result.combatant.tokenId).toBe("token-explicit");
   });
 
+  it("uses the selected copy or unique participant and asks when several actors match", async () => {
+    const actor = createActor();
+    actor.uuid = "Actor.one";
+    const a = { id: "a", actor },
+      b = { id: "b", actor };
+    const other = { id: "other", actor: { ...actor, uuid: "Scene.s.Token.other.Actor.one" } };
+    actor.getActiveTokens.mockReturnValue([a, b, other]);
+    canvas.tokens = { controlled: [other] };
+    const ambiguous = await ensureEncounterCombatant({ actor });
+    expect(ambiguous.reason).toBe("ambiguous-token");
+    expect(game.combats.contents).toHaveLength(0);
+    canvas.tokens.controlled = [b];
+    const selected = await ensureEncounterCombatant({ actor });
+    expect(selected.token).toBe(b);
+    canvas.tokens.controlled = [];
+    const participant = await ensureEncounterCombatant({ actor });
+    expect(participant.combatant.id).toBe(selected.combatant.id);
+    expect((await ensureEncounterCombatant({ actor, token: other })).reason).toBe("changed-token");
+    await ensureEncounterCombatant({ actor, token: a });
+    expect((await ensureEncounterCombatant({ actor })).reason).toBe("ambiguous-token");
+    expect(selected.combat.combatants).toHaveLength(2);
+  });
+
+  it("follows an unlinked actor's own token and rejects a relink", async () => {
+    const actor = createActor();
+    actor.isToken = true;
+    actor.token = { id: "placed", actor };
+    const first = await ensureEncounterCombatant({ actor });
+    expect(first.combatant.tokenId).toBe("placed");
+    actor.token.actor = createActor();
+    expect((await ensureEncounterCombatant({ actor })).reason).toBe("changed-token");
+  });
+
   it("returns missing-combat when creation is disabled and no encounter exists", async () => {
     const token = { id: "token-nocombat", actor: null, scene: { id: "scene-1" } };
     const actor = createActor({ id: "actor-nocombat", tokens: [token] });

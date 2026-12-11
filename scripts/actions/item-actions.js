@@ -24,8 +24,10 @@ export function sr2NormalizeSkillRollType(actionType) {
   }
 }
 
-export function sr2BuildItemMacroCommand(actorId, itemId, actionType) {
-  return `executeSR2Macro("${actorId}", "${itemId}", "${actionType}");`;
+export function sr2BuildItemMacroCommand(actorId, itemId, actionType, itemUuid) {
+  const args = [actorId, itemId, actionType];
+  if (itemUuid) args.push(itemUuid);
+  return `executeSR2Macro(${args.map((value) => JSON.stringify(value)).join(", ")});`;
 }
 
 export function sr2BuildActorItemActionEvent(itemId, options = {}) {

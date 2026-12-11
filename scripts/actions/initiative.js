@@ -3,6 +3,7 @@ import {
   sr2DelayEncounterAction as sr2DelayEncounterCombatAction,
 } from "../combat/sr2-combat.js";
 import { sr2GetInitiativeTerms } from "../rules/initiative.js";
+import { sr2SameDocument } from "../actor/document-writes.js";
 export { sr2GetInitiativeTerms } from "../rules/initiative.js";
 
 function sr2GetCombatsArray() {
@@ -19,21 +20,31 @@ function sr2GetSceneIdFromToken(token) {
     token?.scene?.id ??
     token?.document?.parent?.id ??
     token?.parent?.id ??
-    canvas?.scene?.id ??
+    globalThis.canvas?.scene?.id ??
     null
   );
 }
 
 function sr2GetActorEncounterToken(actor, token = null) {
-  if (token?.actor && (!actor || token.actor === actor)) return token;
-  if (!actor || !canvas?.scene) return null;
+  const currentSceneId = globalThis.canvas?.scene?.id;
+  const matches = (candidate) =>
+    (!actor || sr2SameDocument(candidate?.actor, actor)) &&
+    (!currentSceneId || sr2GetSceneIdFromToken(candidate) === currentSceneId);
+  // An explicit or unlinked origin must never fall back to another copy.
+  const origin = token ?? (actor?.isToken ? actor.token : null);
+  if (origin || actor?.isToken) {
+    return matches(origin) ? { token: origin } : { reason: "changed-token" };
+  }
+  if (!actor || !currentSceneId) return { reason: "missing-token" };
+  const controlled = (canvas.tokens?.controlled ?? []).filter(matches);
+  if (controlled.length === 1) return { token: controlled[0] };
 
-  const activeTokens = actor.getActiveTokens?.(true) ?? [];
-  const currentSceneId = canvas.scene.id;
-  return (
-    activeTokens.find((activeToken) => sr2GetSceneIdFromToken(activeToken) === currentSceneId) ??
-    null
-  );
+  const candidates = (actor.getActiveTokens?.(true) ?? []).filter(matches);
+  if (candidates.length === 1) return { token: candidates[0] };
+  if (!candidates.length) return { reason: "missing-token" };
+  const combat = sr2GetSceneCombat(currentSceneId);
+  const participating = candidates.filter((candidate) => sr2FindTokenCombatant(combat, candidate));
+  return participating.length === 1 ? { token: participating[0] } : { reason: "ambiguous-token" };
 }
 
 function sr2GetSceneCombat(sceneId) {
@@ -81,10 +92,15 @@ export async function ensureEncounterCombatant({
   createCombatant = true,
   notify = true,
 } = {}) {
-  const resolvedToken = sr2GetActorEncounterToken(actor, token);
+  const { token: resolvedToken, reason } = sr2GetActorEncounterToken(actor, token);
   if (!resolvedToken) {
-    if (notify) ui.notifications.warn("Initiative requires an active token in the current scene.");
-    return { ok: false, reason: "missing-token" };
+    if (notify)
+      ui.notifications.warn(
+        reason === "missing-token"
+          ? "Initiative requires an active token in the current scene."
+          : "Select the intended token in this scene before rolling initiative.",
+      );
+    return { ok: false, reason };
   }
 
   const sceneId = sr2GetSceneIdFromToken(resolvedToken);
@@ -155,11 +171,11 @@ export async function advanceEncounterPhase({ combat } = {}) {
 }
 
 export async function sr2RollInitiativeToChat(actor, dependencies = {}) {
-  const RollCtor = dependencies.Roll ?? globalThis.Roll;
+  const RollCtor = dependencies.Roll ?? foundry.dice?.Roll ?? globalThis.Roll;
   const ChatMessageCtor = dependencies.ChatMessage ?? globalThis.ChatMessage;
   const terms = sr2GetInitiativeTerms(actor);
 
-  const roll = await new RollCtor(terms.formula).evaluate({ async: true });
+  const roll = await new RollCtor(terms.formula).evaluate();
   const speaker = ChatMessageCtor?.getSpeaker?.({ actor });
   const flavor = `${actor?.name || "Actor"} rolls Initiative (${terms.compactFormula})`;
 

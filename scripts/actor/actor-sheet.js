@@ -1757,9 +1757,9 @@ export class SR2ActorSheet extends ActorSheet {
     sr2LogDebug("Skill roll requested", { skillId, rollType });
 
     const skill = this.actor.items.get(skillId);
-    const formElement = event.currentTarget.closest("form");
+    const formElement = event.currentTarget.closest?.("form");
     let allocatedRatingValue;
-    if (formElement) {
+    if (formElement && this._dirtyFields?.itemFields?.get(skillId)?.has("system.allocatedRating")) {
       const allocatedRatingInput = formElement.querySelector(
         `input[name*="${skillId}"][name*="allocatedRating"]`,
       );
@@ -3925,6 +3925,10 @@ export class SR2ActorSheet extends ActorSheet {
       });
 
       if (!encounterCheck.ok) {
+        if (["ambiguous-token", "changed-token"].includes(encounterCheck.reason)) {
+          ui.notifications.warn("Select the intended token in this scene before rolling initiative.");
+          return;
+        }
         const shouldRoll = await Dialog.confirm({
           options: { classes: ["dialog", "sr2-dialog"] },
           title: "Roll Initiative?",
@@ -3942,7 +3946,7 @@ export class SR2ActorSheet extends ActorSheet {
         return;
       }
 
-      await rollEncounterInitiative({ actor: this.actor });
+      await rollEncounterInitiative({ actor: this.actor, token: encounterCheck.token });
     } catch (error) {
       console.error("SR2E | Error rolling initiative:", error);
       ui.notifications.error("Failed to roll initiative (see console).");

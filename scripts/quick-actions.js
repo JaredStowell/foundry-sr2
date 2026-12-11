@@ -4,6 +4,7 @@
  */
 import { rollEncounterInitiative, sr2GetInitiativeTerms } from "./actions/initiative.js";
 import { sr2ExecuteActorItemAction } from "./actions/item-actions.js";
+import { sr2SameDocument } from "./actor/document-writes.js";
 
 let sr2QuickActionsApp = null;
 let sr2QuickActionsHooksInstalled = false;
@@ -93,10 +94,35 @@ export function initializeQuickActions() {
     sr2CloseQuickActionsApp();
   });
 
+  // Only refresh the open popup for its own document. A base actor and its
+  // unlinked tokens can share the same actor ID.
+  let pending = false;
+  const refresh = () => {
+    if (pending || !sr2QuickActionsApp?.rendered) return;
+    pending = true;
+    queueMicrotask(() => {
+      pending = false;
+      if (sr2QuickActionsApp?.rendered) sr2RefreshQuickActionsApp();
+    });
+  };
+  const refreshActor = (actor) => {
+    if (sr2SameDocument(actor, sr2QuickActionsApp?.actor)) refresh();
+  };
+  Hooks.on("updateActor", refreshActor);
+  for (const event of ["createItem", "updateItem", "deleteItem"]) {
+    Hooks.on(event, (item) => refreshActor(item.parent));
+  }
+  const matchesToken = (doc) => {
+    const token = sr2QuickActionsApp?.token;
+    return sr2SameDocument(token?.document ?? token, doc);
+  };
+  Hooks.on("updateToken", (doc, changes) => {
+    if (!matchesToken(doc)) return;
+    if (Object.keys(changes ?? {}).some((key) => /^(actorId|actorLink|delta|name)(\.|$)/.test(key)))
+      refresh();
+  });
   Hooks.on("deleteToken", (tokenDoc) => {
-    if (!sr2QuickActionsApp?.token) return;
-    if (sr2QuickActionsApp.token.id !== tokenDoc.id) return;
-    sr2CloseQuickActionsApp();
+    if (matchesToken(tokenDoc)) sr2CloseQuickActionsApp();
   });
 }
 
@@ -104,7 +130,6 @@ export class SR2QuickActionsPopup extends Application {
   constructor({ token }, options = {}) {
     super(options);
     this.token = token ?? null;
-    this.actor = token?.actor ?? null;
     this._sr2NeedsPosition = true;
     this._sr2SaveSizeTimeout = null;
     this._sr2LastKnownWidth = null;
@@ -232,13 +257,16 @@ export class SR2QuickActionsPopup extends Application {
     };
   }
 
+  get actor() {
+    return this.token?.actor ?? null;
+  }
+
   setToken(token) {
     const nextTokenId = token?.id ?? null;
     const currentTokenId = this.token?.id ?? null;
     if (nextTokenId && nextTokenId !== currentTokenId) this._sr2NeedsPosition = true;
 
     this.token = token ?? null;
-    this.actor = token?.actor ?? null;
   }
 
   /** @override */

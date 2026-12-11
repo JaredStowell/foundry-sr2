@@ -77,6 +77,29 @@ async function loadSheet(actor) {
 }
 
 describe("sheet save and reset regressions", () => {
+  it("uses the saved skill for a macro or a clean form, and previews a pending allocation", async () => {
+    const skill = {
+      id: "computer",
+      type: "skill",
+      name: "Computer",
+      system: { baseSkill: "Computer", allocatedRating: 3, baseRating: 3 },
+    };
+    const actor = { items: new Map([[skill.id, skill]]), system: {} };
+    const sheet = await loadSheet(actor);
+    sheet._showTargetNumberDialog = vi.fn();
+    const { sr2ExecuteActorItemAction } = await import("../../scripts/actions/item-actions.js");
+    actor.sheet = sheet;
+    await sr2ExecuteActorItemAction(actor, skill);
+    const target = {
+      dataset: { skillId: skill.id },
+      closest: () => ({ querySelector: () => ({ value: "5" }) }),
+    };
+    await sheet._onSkillRoll({ currentTarget: target, preventDefault() {} });
+    sheet._dirtyFields.itemFields.set(skill.id, new Set(["system.allocatedRating"]));
+    await sheet._onSkillRoll({ currentTarget: target, preventDefault() {} });
+    expect(sheet._showTargetNumberDialog.mock.calls.map((args) => args[0])).toEqual([3, 3, 5]);
+  });
+
   it("saves a name change even when the core change listener submits before dirty tracking", async () => {
     const actor = { system: {}, update: vi.fn(saveDocument) };
     const sheet = await loadSheet(actor);

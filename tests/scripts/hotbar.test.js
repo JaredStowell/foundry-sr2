@@ -51,6 +51,37 @@ describe("createItemMacro", () => {
     );
   });
 
+  it("retains the exact token item and never falls back to a matching world item", async () => {
+    const { createItemMacro } = await loadHotbarModule();
+    const uuid = "Scene.city.Token.one.Actor.runner.Item.spell";
+    const tokenActor = { id: "runner", isToken: true, sheet: { _onSpellCast: vi.fn() } };
+    const spell = { id: "spell", type: "spell", name: "Heal", uuid, parent: tokenActor };
+    tokenActor.items = new Map([["spell", spell]]);
+    const world = { id: "runner", sheet: { _onSpellCast: vi.fn() } };
+    const other = { ...spell, uuid: "Actor.runner.Item.spell", parent: world };
+    world.items = new Map([["spell", other]]);
+    game.actors = { get: vi.fn(() => world) };
+    fromUuid.mockResolvedValue(spell);
+    Macro.create.mockImplementation(async (data) => data);
+    await createItemMacro({ type: "Item", uuid }, 4);
+    const macro = Macro.create.mock.calls[0][0];
+    expect(macro.flags.shadowrun2e.itemUuid).toBe(uuid);
+    const args = JSON.parse("[" + macro.command.match(/executeSR2Macro\((.+)\);/)[1] + "]");
+    await window.executeSR2Macro(...args);
+    expect(tokenActor.sheet._onSpellCast).toHaveBeenCalledTimes(1);
+    fromUuid
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(other)
+      .mockRejectedValueOnce(new Error("deleted token"));
+    for (let i = 0; i < 3; i++) await window.executeSR2Macro(...args);
+    expect(ui.notifications.error).toHaveBeenCalledTimes(3);
+    expect(game.actors.get).not.toHaveBeenCalled();
+    expect(world.sheet._onSpellCast).not.toHaveBeenCalled();
+    expect(tokenActor.sheet._onSpellCast).toHaveBeenCalledTimes(1);
+    await window.executeSR2Macro(...args.slice(0, 3));
+    expect(world.sheet._onSpellCast).toHaveBeenCalledOnce();
+  });
+
   it("creates and assigns a weapon macro with attack command", async () => {
     const { createItemMacro } = await loadHotbarModule();
     fromUuid.mockResolvedValue({
