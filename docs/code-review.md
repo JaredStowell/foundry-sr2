@@ -4,6 +4,8 @@ Reviewed [main at 1337fba](https://github.com/JaredStowell/foundry-sr2/commit/13
 
 **Fix first** — protect spell outcomes and resource balances. A resisted spell can injure the target, an interrupted cast can skip Drain, and two clicks can buy two items for the price of one. These are independent of how much SR2 automation a table wants.
 
+**Follow-up** — see the [state review and token check](character-state-review.md) for stale dialogs, hidden balances, unconfirmed saves and shortcuts that use a different actor. B04 records a rules choice. Manual dice are intentional.
+
 ### How to read the evidence
 
 The existing suite passed (317 Vitest cases and three Node save tests), as did the syntax sweep. Additional local checks exercised the production actor, sheet, item browser, combat, and import methods with in-memory documents. Dice outcomes and rejected writes were supplied deterministically. Pool checks used the actual dialog HTML and callbacks in jsdom.
@@ -36,13 +38,13 @@ Open resistance for a spirit with Willpower 4. Its model has attributes and a si
 
 **Regression check** — use an empty pool list when appropriate, resolve the supported track or show a manual outcome, and keep the caster’s Drain step. Cover both spirit forms and a critter.
 
-### B04 Pool dice can be spent on unrelated tests and above legal limits
+### B04 Manual dice and optional rules guidance
 
 [Pool choices and caps](../scripts/actor/actor-sheet.js#L2004-L2080) · [Spending](../scripts/actor/actor-sheet.js#L2440-L2496) · [SR2 pools](../RULES.md#dice-pools-details)
 
 Refresh a runner with Quickness and Intelligence 4, no deck and no rig. Both specialist pools fill to 4. A two-die Etiquette roll accepted two Hacking and four Control dice, giving **eight dice**. Separately, the same size test accepted five [Karma dice](../RULES.md#buy-additional-dice) instead of two. Conjuring accepted Magic Pool dice. A Magic 3 caster added six Magic Pool dice to Force 4. The general picker ignores its context, Hacking alone has a default cap, and the casting and Conjuring callers supply no suitable limits.
 
-**Regression check** — validate at display and roll time. Conjuring excludes Magic, Spell Success caps it at effective Magic, Drain may use its remaining allocation, and Control, eligible Hacking and purchased Karma dice cap at base dice. Keep manual bonus dice separate.
+**Design choice** — leave the player in control. Guidance can identify the usual eligible pools and caps. **Additional** supports manual rulings and recovery when a balance is stale. Adding six to two base dice must roll eight and debit nothing. A tracked choice must show the same balance on Main and in the roll window, debit the intended actor once and disclose any adjustment. See [S01–S05](character-state-review.md#pools-timing-and-saves).
 
 ### B05 Rapid purchases can debit only once
 

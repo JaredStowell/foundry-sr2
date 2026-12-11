@@ -60,6 +60,7 @@ Chat rolls do not spend any actor pools.
 - [Player capability guides](docs/player-capabilities/README.md) for every runner and 25 roles
 - [Prioritized gaps and acceptance checks](docs/player-capabilities/gaps.md)
 - [Gameplay bug review](docs/code-review.md)
+- [Character state, pool resets and older tokens](docs/character-state-review.md)
 - [Rules reference](RULES.md)
 
 ## Support

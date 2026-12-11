@@ -25,6 +25,8 @@ Under standard priorities, a human full magician uses Magic A and an adept B. A 
 
 ## Roll and spend dice
 
+**If a roll looks stale**, check the [pool and token guide](../character-state-review.md#what-to-do-at-the-table). Reset in a roll clears the selection. Reset on Main refills tracked balances, including Karma. Additional dice are available as a manual fallback.
+
 1. Select the attribute or the skill’s base, concentration or specialization button. Confirm the target number (TN) with the GM. A TN change and an extra die do different things.
 2. Select only eligible pool dice. **Additional** is a manual bonus. It does not spend a tracked resource. Finish one roll before submitting another. Confirm the new pool balance after rolling, especially if a roll fails to execute (**B17–B18**).
 3. Each d6 meeting the TN scores one success. A first-roll 1 fails, all initial ones cause a critical failure, and sixes continue for TNs above 6. Compare opposing successes according to the particular test. Extended tasks usually divide base time by successes.
@@ -35,9 +37,9 @@ Under standard priorities, a human full magician uses Magic A and an adept B. A 
 | Combat | Add Quickness, Intelligence and Willpower, divide by two and round down. Apply bonuses and heavy armor penalties. Offensive additions cap at the skill. Damage Resistance can use the remainder. | **Partial** — tracked, with attack caps and resistance rolls. The heavy armor check is heuristic. |
 | Magic | Eligible spellcasters use applicable Sorcery plus active power focus and conditional modifiers. Divide it among casting, Drain and Spell Defense. | **Bug** — [magical procedures](magic.md) explain current limits. **B04, B14** |
 | Hacking | [Deckers](decker.md) use the appropriate Computer rating plus Matrix Reaction with an eligible deck. | **Bug** — a counter exists but the deck does not drive eligibility, Response Increase or actions. **B04, B09** |
-| Control | [Riggers](rigger.md) use Reaction adjusted for their Vehicle Control Rig (VCR) while rigging. Ordinary drivers use their driving skill. | **Bug** — control mode, eligibility, caps and Position allocation need enforcement. **B04, B09** |
+| Control | [Riggers](rigger.md) use Reaction adjusted for their Vehicle Control Rig (VCR) while rigging. Ordinary drivers use their driving skill. | **Bug** — the catalog rig can be missed or counted twice. Track control mode, limits and Position manually. **B04, B09** |
 | Astral Combat | Eligible astral combatants use half the sum of Intelligence, Willpower and Charisma, rounded down. For astral contests and resistance, never spellcasting. | **Partial** — full spellcasters have a counter. Check access, form and use manually. |
-| Karma | Add at most one die per base die. Other uses include rerolls, avoiding a critical failure and buying successes. | **Bug** — the dialog can exceed this limit (**B04**). Track other spends, permanent loss and team votes by hand. |
+| Karma | Add at most one die per base die. Other uses include rerolls, avoiding a critical failure and buying successes. | **Partial** — check the standard limit yourself (**B04**). Track other spends, permanent loss and team votes by hand. |
 
 The sheet also derives **Task Pool** from modified Intelligence. The [core pool list](../../RULES.md#dice-pools-details) does not give every runner a general Task Pool. Confirm the table’s rule before using it. A listed pool is not proof of eligibility.
 

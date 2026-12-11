@@ -9,7 +9,7 @@ Play a former corporate operative with professional contacts, Corporate Etiquett
 | What you should be able to do | Current play |
 | --- | --- |
 | Use the correct corporate skill and language, ask a former colleague for information, negotiate the terms and track favors. | **Partial** — Roll the skill and open the linked contact. Set trust, access, time, price and consequences with the GM. |
-| Distinguish a datajack and Computer skill from an active cyberdeck. Use equipment ratings or skill tests as the fiction requires. | **Bug** — The sheet stores the gear and skill. Ignore Hacking and Control on ordinary tests. A datajack alone grants neither, **B04, B09**. |
+| Distinguish a datajack and Computer skill from an active cyberdeck. Use equipment ratings or skill tests as the fiction requires. | **Partial** — The sheet stores the gear and skill. Ignore Hacking and Control on ordinary tests. A datajack alone grants neither, **B04, B09**. |
 | Apply Muscle Replacement and reflex bonuses once, check remaining Essence and recognize which effects apply only in physical scenes. | **Partial** — Inspect natural and modified ratings after installation. Check injury and mode changes manually, **B12**. |
 | Use Stealth, ordinary Car tests and a separate vehicle record. Participate in combat and resist damage with appropriate resources. | **Partial** — Use [physical combat](street-samurai.md) and the ordinary driving parts of [Rigger](rigger.md). Keep health and vehicle damage separate. |
 | Manage corporate or street expenses, old equipment, recovery and contacts as circumstances change. | **Partial** — Edit gear and nuyen, keep the relationship history in notes and reconcile separately owned assets. |

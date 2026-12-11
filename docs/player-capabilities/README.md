@@ -2,14 +2,14 @@
 
 Start with [Every runner](all-runners.md), then choose your role below. For each action, read the left column for what SR2 permits and the right column for what you can do in this system today. Each page ends with a **table check** you can try in a disposable world. Its numbers describe the expected outcome, including where the current software gets it wrong.
 
-**For planning**, see [prioritized gaps](gaps.md). **For debugging**, see the separate [code review with reproductions](../code-review.md).
+**For planning**, see [prioritized gaps](gaps.md). **For debugging**, see the [gameplay review](../code-review.md) and [pool, save and token checks](../character-state-review.md).
 
 | Label | Meaning |
 | --- | --- |
 | **Sheet** | The named control or action is present in the player interface. |
 | **Partial** | A useful part works. The player or GM supplies the rest. |
 | **Manual** | The group resolves this procedure. A general dice dialog, editable field or isolated calculator alone does not implement it. |
-| **Bug** | A specific failure was identified. B-numbers refer to the [review](../code-review.md). |
+| **Bug** | A specific failure was identified. B-numbers refer to the [review](../code-review.md). B04 covers optional rules guidance and intentional manual dice. |
 
 ## Pick a role
 

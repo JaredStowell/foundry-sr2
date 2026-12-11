@@ -12,7 +12,7 @@ Use the full [Decker](decker.md) procedure. This build trades some Computer rati
 | Roll Elven or Street Etiquette, follow up with contacts and handle transport outside the Matrix. | **Sheet** — Use the relevant skill entries. Resolve fees, social consequences and contested travel at the table. |
 | Install the interface, assign the deck, allocate persona firmware and load the selected programs within memory. | **Bug** — Use a Cyberdeck actor. Verify all four ratings, memory and storage by hand. Check **B09–B11**. |
 | Enter Matrix mode, use Computer plus eligible Reaction, spend Hacking dice, resolve programs, track icon damage and return to physical play. | **Partial** — Follow the [run checklist](decker.md) for mode, node opposition, IC, transfers, crash and dump shock. Deck linkage and scene state remain manual. |
-| Keep physical Combat Pool, ordinary vehicle skill and Matrix Hacking separate. | **Bug** — A bike and a Computer skill alone do not provide Control. Ignore unrelated dice offered by the general dialog, **B04**. |
+| Keep physical Combat Pool, ordinary vehicle skill and Matrix Hacking separate. | **Partial** — A bike and a Computer skill alone do not provide Control. Choose applicable dice in the general dialog, **B04**. |
 
 ## Table check
 
