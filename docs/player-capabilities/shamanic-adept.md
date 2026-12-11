@@ -17,4 +17,4 @@ This path uses a totem’s favored purposes and domains to decide **which spells
 
 For an approved totem favoring Combat spells and forest spirits, try a Combat spell, an unrelated Health spell, and a forest summoning. Allow the first and third in a valid domain without bonus dice. Decline the unrelated spell. Then check that the adept can still use permitted defensive magic and project.
 
-[Shamanic adepts](../../RULES.md#shamanic-adepts) · [Totems](../../data/totems.json) · [Path defaults](../../scripts/hooks/priority-bootstrap.js#L30-L56) · [Available controls](../../templates/actor/character-sheet.html#L936-L1108)
+[Shamanic adepts](../../RULES.md#shamanic-adepts) · [Totems](../../data/totems.json) · [Path defaults](../../scripts/hooks/priority-bootstrap.js#L30-L56) · [Available controls](../../templates/actor/character-sheet.html#L938-L1110)

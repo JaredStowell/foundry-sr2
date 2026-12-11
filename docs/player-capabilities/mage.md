@@ -23,4 +23,4 @@ Use the [complete focus, spell, Drain, ritual and astral procedures](magic.md). 
 
 With Sorcery 5, Magic 5 and an active Power Focus 2, expect effective Magic 7 and a Magic Pool maximum of 7 before other modifiers. A Force 6 Mana Bolt starts with six dice. Add three Magic and one die from a matching Specific Spell Focus 2. Reserve two Magic for Drain and two for Spell Defense. The cast rolls ten dice. Drain uses Willpower plus two Magic and the last specific die. Any remaining standard Drain is Stun because effective Magic is 7. A fully resisting target takes no damage.
 
-[Hermetic libraries](../../RULES.md#hermetic-libraries-mage) · [Elementals](../../RULES.md#elementals-mages) · [Focus math](../../scripts/actor/actor.js#L156-L173) · [Spell rolls](../../scripts/actor/actor-sheet.js#L2570-L2853)
+[Hermetic libraries](../../RULES.md#hermetic-libraries-mage) · [Elementals](../../RULES.md#elementals-mages) · [Focus math](../../scripts/actor/actor.js#L156-L173) · [Spell rolls](../../scripts/actor/actor-sheet.js#L2574-L2857)

@@ -229,7 +229,9 @@
 		          <div class="sr2-pools-list">
                   {{#each dicePools}}
                   <div class="sr2-pool-row sr2-pool-row-{{key}}">
-                    <label>{{name}}</label>
+                    <label>{{name}}{{#if riggedInitiative}}
+                      <small class="sr2-rig-initiative" title="Rigged initiative before wounds. The header rolls physical initiative.">Rigged {{riggedInitiative}}</small>
+                    {{/if}}</label>
                     <div class="sr2-pool-controls">
                       <button type="button" class="pool-adjust sr2-small-action" data-pool="{{key}}" data-adjust="-1" title="Spend {{name}}">-</button>
                       <span>{{current}} / {{max}}</span>

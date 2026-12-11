@@ -299,6 +299,39 @@ describe("SR2Actor derived augmentation handling", () => {
     expect(actor.system.pools.hacking.max).toBe(10);
   });
 
+  it.each(["Vehicle Ctrl Rig 2", "Vehicle Control Rig 2", "Control Rig II", "VCR 2"])(
+    "counts %s once and keeps physical reflexes out of the rigged pool",
+    async (name) => {
+      const SR2Actor = await loadActorClass();
+      const rig = {
+        type: "cyberware",
+        name,
+        system: { installed: true, mods: "+4RCT,+2INI", rating: 2 },
+      };
+      const boost = {
+        type: "cyberware",
+        name: "Wired Reflexes 1",
+        system: { installed: false, mods: "+2RCT,+1INI" },
+      };
+      const actor = createCharacterActor(SR2Actor, { items: [rig, boost] });
+      actor.prepareDerivedData();
+      expect(actor.system.pools.control.max).toBe(8);
+      expect(sr2GetInitiativeTerms(actor).compactFormula).toBe("1d6+4");
+      boost.system.installed = true;
+      actor.prepareDerivedData();
+      expect(actor.system.pools.control.max).toBe(8);
+      expect(sr2GetInitiativeTerms(actor).compactFormula).toBe("2d6+6");
+      expect(actor.system.pools.hacking.max).toBe(4);
+      rig.system.rating = 1;
+      actor.prepareDerivedData();
+      expect(actor.system.pools.control.max).toBe(6);
+      rig.system.installed = false;
+      actor.prepareDerivedData();
+      expect(actor._sr2AugmentationModifiers.rigLevel).toBe(0);
+      expect(sr2GetInitiativeTerms(actor).compactFormula).toBe("2d6+6");
+    },
+  );
+
   it("keeps earned Karma Pool totals stable without refreshing spent dice during preparation", async () => {
     const SR2Actor = await loadActorClass();
     const actor = createCharacterActor(SR2Actor, {

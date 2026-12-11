@@ -9,6 +9,7 @@ import {
   sr2ResolveKarmaPoolBase,
 } from "../sr2-rules.js";
 import {
+  sr2ControlRigLevel,
   sr2ComputeInstalledBiowareIndex,
   sr2ComputeInstalledCyberwareEssenceLoss,
   sr2ParseAugmentationModifierString,
@@ -173,18 +174,20 @@ export class SR2Actor extends Actor {
     }
 
     // Matrix tests do not benefit from physical reflex boosters (SR2 Hacking Pool).
-    const matrixBaseReaction = Math.max(
+    const naturalReaction = Math.max(
       0,
       Math.floor(
         ((Number(attrs.quickness.value) || 0) + (Number(attrs.intelligence.value) || 0)) / 2,
       ),
     );
     const hackingSkill = this._getHighestComputerSkill();
-    systemData.pools.hacking.max = matrixBaseReaction + hackingSkill;
+    systemData.pools.hacking.max = naturalReaction + hackingSkill;
 
-    // Control Pool = Modified Reaction + Vehicle Control Rig bonus
-    const controlRigBonus = this._getControlRigBonus();
-    systemData.pools.control.max = modifiedAttrs.reaction + controlRigBonus;
+    // While rigging, only the rig modifies natural Reaction. Keep the manual
+    // Control counter available for tables that track rigging externally.
+    systemData.pools.control.max = modifiers.rigLevel
+      ? naturalReaction + 2 * modifiers.rigLevel
+      : modifiedAttrs.reaction;
 
     // Task Pool = Modified Intelligence + highest relevant skill (simplified - using Intelligence base)
     systemData.pools.task.max = modifiedAttrs.intelligence;
@@ -265,33 +268,6 @@ export class SR2Actor extends Actor {
     return Math.max(...sorcerySkills.map((skill) => this._getSkillMaxRatingValue(skill)));
   }
 
-  /**
-   * Get Vehicle Control Rig bonus for Control Pool
-   * Level 1 = +2, Level 2 = +4, Level 3 = +6
-   */
-  _getControlRigBonus() {
-    const controlRigs = this.items.filter(
-      (i) =>
-        i.type === "cyberware" &&
-        i.system.installed &&
-        i.name.toLowerCase().includes("control rig"),
-    );
-
-    if (controlRigs.length === 0) return 0;
-
-    // Find the highest level control rig
-    let highestLevel = 0;
-    for (const rig of controlRigs) {
-      const rating = rig.system.rating || 0;
-      if (rating > highestLevel) {
-        highestLevel = rating;
-      }
-    }
-
-    // Convert rating to bonus: Level 1 = +2, Level 2 = +4, Level 3 = +6
-    return highestLevel * 2;
-  }
-
   _getPowerFocusBonus() {
     const powerFoci = this.items.filter(
       (i) =>
@@ -345,6 +321,7 @@ export class SR2Actor extends Actor {
       RCT: 0, // Reaction
       INI: 0, // Initiative Dice
       CPL: 0, // Combat Pool
+      rigLevel: 0, // Highest installed vehicle control rig, used only while rigging
     };
 
     // Get all installed cyberware, bioware, and adept powers
@@ -374,6 +351,13 @@ export class SR2Actor extends Actor {
         if (Number.isFinite(reactionBonus) && reactionBonus !== 0) parsedMods.RCT = reactionBonus;
         if (Number.isFinite(initiativeDice) && initiativeDice !== 0)
           parsedMods.INI = initiativeDice;
+        const level = sr2ControlRigLevel(aug, parsedMods);
+        if (level) {
+          modifiers.rigLevel = Math.max(modifiers.rigLevel, level);
+          // Keep VCR bonuses out of ordinary physical initiative.
+          parsedMods.RCT = 0;
+          parsedMods.INI = 0;
+        }
       }
       for (const [attribute, value] of Object.entries(parsedMods)) {
         if (!Object.prototype.hasOwnProperty.call(modifiers, attribute)) continue;

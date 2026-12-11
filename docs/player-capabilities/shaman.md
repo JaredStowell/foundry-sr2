@@ -20,4 +20,4 @@ Choose **Awakened → Shamanic**, then select a totem on the Magic tab. A full s
 
 A Badger shaman in a forest may receive the forest-spirit bonus. With Charisma 5 and Force 4, the starting Drain is Moderate Stun. Three summoning successes give three services. Two Drain successes leave Light Stun. Record one box and end unspent services at the next sunrise or sunset. Repeat inside an occupied building and have the GM reassess the domain before applying any bonus.
 
-[Totem catalog](../../data/totems.json) · [Nature spirits](../../RULES.md#nature-spirits-shamans) · [Lodges](../../RULES.md#medicine-lodge-shaman) · [Totem controls](../../scripts/actor/actor-sheet.js#L3455-L3486) · [Spirit controls](../../scripts/actor/spirit-sheet.js)
+[Totem catalog](../../data/totems.json) · [Nature spirits](../../RULES.md#nature-spirits-shamans) · [Lodges](../../RULES.md#medicine-lodge-shaman) · [Totem controls](../../scripts/actor/actor-sheet.js#L3459-L3490) · [Spirit controls](../../scripts/actor/spirit-sheet.js)

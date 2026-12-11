@@ -196,6 +196,23 @@ async function checkPools() {
   compare("S02 spendable pools invisible on Main", exposed, []);
   await fresh.close();
 
+  const catalog = JSON.parse(await readFile("data/cyberware.json", "utf8"));
+  const rig = catalog.RIGGER.find((entry) => entry.Name === "Vehicle Ctrl Rig 2");
+  const rigged = runner([
+    item("cyberware", rig.Name, { installed: true, mods: rig.Mods, essence: rig.EssCost }),
+  ]);
+  const rigSheet = await renderSheet(rigged.sheet);
+  compare(
+    "B09 catalog rig separates the Control maximum and rigged formula from physical initiative",
+    [
+      rigged.system.pools.control.max,
+      rigSheet.find(".sr2-rig-initiative").text().trim(),
+      rigged.system.initiative.dice,
+      rigged.system.initiative.base,
+    ],
+    [8, "Rigged 3d6+8", 1, 4],
+  );
+
   const release = holdUpdates(actor);
   const writes = [];
   for (let i = 0; i < 3; i++) {

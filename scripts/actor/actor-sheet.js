@@ -566,6 +566,10 @@ export class SR2ActorSheet extends ActorSheet {
       pool.max > 0 || pool.key === "combat" || pool.key === "karma" ||
       (["spell", "astral"].includes(pool.key) && attrs.magic?.value > 0 && !context.system.magic?.physicalAdept),
     );
+    const control = context.dicePools.find((pool) => pool.key === "control");
+    if (control && modifiers.rigLevel) {
+      control.riggedInitiative = `${1 + modifiers.rigLevel}d6+${control.max}`;
+    }
   }
 
   /**

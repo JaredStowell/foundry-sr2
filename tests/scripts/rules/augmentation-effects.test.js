@@ -5,9 +5,24 @@ import {
   sr2BuildCatalogAugmentationRecord,
   sr2ComputeInstalledBiowareIndex,
   sr2ComputeInstalledCyberwareEssenceLoss,
+  sr2ControlRigLevel,
   sr2InferAugmentationRating,
   sr2ParseAugmentationModifierString,
 } from "../../../scripts/rules/augmentation-effects.js";
+
+describe("vehicle control rig rating", () => {
+  it("recovers a missing rating from a legacy name or modifiers, excluding unrelated items", () => {
+    const rig = (name, changes, type = "cyberware") =>
+      sr2ControlRigLevel({ type, name, system: { installed: true, ...changes } });
+    expect(rig("Vehicle Ctrl Rig II", {})).toBe(2);
+    expect(rig("Control Rig", { mods: "+6RCT,+3INI" })).toBe(3);
+    expect(rig("VCR", { reactionBonus: 4 })).toBe(2);
+    expect(rig("Custom rig", { bodyLocation: "rigger", rating: 2 })).toBe(2);
+    expect(rig("Control Rig 2", { installed: false })).toBe(0);
+    expect(rig("Control Rig 2", {}, "gear")).toBe(0);
+    expect(rig("Wired Reflexes 2", { mods: "+4RCT,+2INI" })).toBe(0);
+  });
+});
 
 describe("sr2ParseAugmentationModifierString", () => {
   it("parses SR2 augmentation modifier strings into attribute buckets", () => {

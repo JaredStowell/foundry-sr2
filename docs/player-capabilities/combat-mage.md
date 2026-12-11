@@ -18,4 +18,4 @@ Use the full [Hermetic Mage](mage.md) and [magic procedures](magic.md). Your mai
 
 Rebuild the sample’s Essence 5.8, Magic 5, Sorcery 6 and Power Focus 2. Expect effective Magic 7 and Magic Pool 8. Reserve one die for an ally. Cast Force 4 Mana Bolt and lose the opposed test 1–2. The target should take zero boxes and the caster must still resist Drain. Verify both lock records survive the action.
 
-[Combat Mage example](../../RULES.md#combat-mage) · [Sample loadout](../../data/archetypes.json) · [Casting and sustains](../../scripts/actor/actor-sheet.js#L2505-L2853)
+[Combat Mage example](../../RULES.md#combat-mage) · [Sample loadout](../../data/archetypes.json) · [Casting and sustains](../../scripts/actor/actor-sheet.js#L2509-L2857)

@@ -77,4 +77,4 @@ Roll **Conjuring against spirit Force** with eligible spirit focus and applicabl
 
 **Partial** — the character sheet calculates a pool for nonphysical awakened characters and Spirit actors have form-sensitive initiative. Projection, assensing, astral action order, timers, combat and return are manual.
 
-[Rules for magic](../../RULES.md#magic) · [Focus rules](../../RULES.md#foci) · [Gear fields](../../templates/item/item-sheet.html#L58-L105) · [Bond costs](../../scripts/sr2-rules.js#L522-L600) · [Casting](../../scripts/actor/actor-sheet.js#L2570-L2853) · [Conjuring](../../scripts/actor/actor-sheet.js#L1850-L1924) · [Spirit sheet](../../scripts/actor/spirit-sheet.js)
+[Rules for magic](../../RULES.md#magic) · [Focus rules](../../RULES.md#foci) · [Gear fields](../../templates/item/item-sheet.html#L58-L105) · [Bond costs](../../scripts/sr2-rules.js#L522-L600) · [Casting](../../scripts/actor/actor-sheet.js#L2574-L2857) · [Conjuring](../../scripts/actor/actor-sheet.js#L1854-L1928) · [Spirit sheet](../../scripts/actor/spirit-sheet.js)

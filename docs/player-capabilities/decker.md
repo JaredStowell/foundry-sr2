@@ -40,4 +40,4 @@ Start with Computer 6, natural Reaction 5 and Response Increase 1, matching the 
 
 For a separate execution check, use a Green node requiring two successes and one node resistance success. Three program successes fall short. Four produce one net success. Each retry adds 2 to the TN while the required number of successes stays the same.
 
-[Matrix procedures](../../RULES.md#the-matrix) · [Deck controls](../../scripts/actor/cyberdeck-sheet.js) · [IC sheet](../../scripts/actor/ic-sheet.js) · [Pool calculation](../../scripts/actor/actor.js#L175-L187) · [Unconnected calculations](../../scripts/rules/matrix-rigging.js) · [Elven Decker](elven-decker.md)
+[Matrix procedures](../../RULES.md#the-matrix) · [Deck controls](../../scripts/actor/cyberdeck-sheet.js) · [IC sheet](../../scripts/actor/ic-sheet.js) · [Pool calculation](../../scripts/actor/actor.js#L177-L190) · [Unconnected calculations](../../scripts/rules/matrix-rigging.js) · [Elven Decker](elven-decker.md)

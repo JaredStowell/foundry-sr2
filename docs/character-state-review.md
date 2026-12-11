@@ -4,13 +4,13 @@
 
 **Start with the actor UUID.** Open the [Audit Log](audit-log.md) next to the character name. Expand a roll and its corresponding pool change. If the UUIDs differ, check which token or shortcut you used. If they match, compare the submitted, prepared and saved values.
 
-The [original review](https://github.com/JaredStowell/foundry-sr2/commit/22e28370abf9606a3fd55499514e33094fdabc67) reproduced **24 differences in 31 comparisons**. The current check reports **33 comparisons and zero differences**, including numeric text in older damage tracks and a saved zero Magic rating with a focus equipped. This exercises the real handlers, templates and in-memory documents. No campaign database was inspected or rewritten.
+The [original review](https://github.com/JaredStowell/foundry-sr2/commit/22e28370abf9606a3fd55499514e33094fdabc67) reproduced **24 differences in 31 comparisons**. The current check reports **34 comparisons and zero differences**. The new cases cover numeric text in older damage tracks, a saved zero Magic rating with a focus equipped and the catalog vehicle control rig. This exercises the real handlers, templates and in-memory documents. No campaign database was inspected or rewritten.
 
 ## What to do at the table
 
 - **Additional** is intentional. Two base dice plus six Additional rolled eight dice without touching any balance. Keep that option for rulings and recovery. Record any manual spend once so a later refresh does not get counted twice.
 - **Clear picks** clears the pending dice for this roll. **Refill action pools** restores tracked action dice on that actor and leaves Karma alone. **Reset all** on Main includes Karma. Automatic refresh also leaves Karma alone. The open roll window follows that actor’s updates, including when its original balance was zero.
-- **Hacking and Control** appear on Main when their maximum is positive. Check the applicable deck or control mode with the GM. A visible counter does not establish eligibility.
+- **Hacking and Control** appear on Main when their maximum is positive. Check the applicable deck or control mode with the GM. A visible counter does not establish eligibility. For an installed rig, read the rigged formula under Control. The initiative button in the header remains physical.
 - **Old shortcuts** retain their original world actor. Drag an item from the intended unlinked token to a fresh hotbar slot to store its full identity. If a token was replaced or relinked, reopen its sheet before rolling.
 - **Failed rolls** return tracked dice if that pool still has the expected post-spend balance and maximum. A completed roll with zero successes still spends its dice. Check the log before manually reconciling an unconfirmed return.
 - **Magic at zero** — a saved zero now stays at zero even with a power focus. If an older magician relied on an implicit full rating, confirm the intended value against the character record before changing Magic on Main. A missing field on a full awakened record receives the starting value. A partial token update never supplies that default.

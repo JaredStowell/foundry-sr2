@@ -94,6 +94,23 @@ export function sr2InferAugmentationRating(name) {
   return 0;
 }
 
+// Catalog rigs and manually entered rigs use different spellings. Prefer the
+// saved rating. Older implants can have only a name or encoded bonuses.
+export function sr2ControlRigLevel(item, parsedMods) {
+  if (item?.type !== "cyberware" || !item.system?.installed) return 0;
+  const system = item.system;
+  if (
+    String(system.bodyLocation ?? "").toLowerCase() !== "rigger" &&
+    !/\b(?:(?:vehicle\s+)?(?:ctrl|control)\s+rig|vcr)\b/i.test(item.name ?? "")
+  )
+    return 0;
+  const level = Number(system.rating) || sr2InferAugmentationRating(item.name);
+  if (level > 0 && Number.isFinite(level)) return level;
+  const mods = parsedMods ?? sr2ParseAugmentationModifierString(system.mods);
+  const reaction = Number(system.reactionBonus) || mods.RCT;
+  return Math.max(0, reaction / 2 || Number(system.initiativeDice) || mods.INI || 0);
+}
+
 /**
  * SR2 augmentation catalogs carry Essence/Bio Index, Street Index, and reflex modifiers.
  * Normalize those raw catalog entries into consistent item system data for every ingestion path.

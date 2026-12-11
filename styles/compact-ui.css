@@ -361,6 +361,8 @@
   }
 }
 
+.shadowrun2e .sr2-rig-initiative { display: block; font-weight: 400; white-space: nowrap; }
+
 /* Audit Log */
 .shadowrun2e .sheet-header .sr2-open-audit { width: auto; flex: 0 0 auto; }
 .sr2-audit-window .window-content { container-type: inline-size; }

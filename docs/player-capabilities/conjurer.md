@@ -18,4 +18,4 @@ This is the **Conjuring-only magical adept**. Choose a tradition and record it a
 
 With Charisma 4, summon a Force 5 spirit. Start with Serious Physical Drain. Use two of a matching rating 3 spirit focus’s dice on Conjuring and one on Drain. Four Drain successes leave Light Physical. Verify that no Magic dice or spell controls are needed and that the service count comes from summoning successes.
 
-[Magical adepts](../../RULES.md#magical-adepts) · [Spirit rules](../../RULES.md#conjuring-spirits) · [Conjuring handler](../../scripts/actor/actor-sheet.js#L1850-L1924) · [Spirit sheet](../../scripts/actor/spirit-sheet.js)
+[Magical adepts](../../RULES.md#magical-adepts) · [Spirit rules](../../RULES.md#conjuring-spirits) · [Conjuring handler](../../scripts/actor/actor-sheet.js#L1854-L1928) · [Spirit sheet](../../scripts/actor/spirit-sheet.js)
