@@ -171,6 +171,9 @@ describe("initiative helpers", () => {
     actor.token = { id: "placed", actor };
     const first = await ensureEncounterCombatant({ actor });
     expect(first.combatant.tokenId).toBe("placed");
+    actor.token.parent = { tokens: new Map() };
+    expect((await ensureEncounterCombatant({ actor })).reason).toBe("changed-token");
+    actor.token.parent.tokens.set("placed", actor.token);
     actor.token.actor = createActor();
     expect((await ensureEncounterCombatant({ actor })).reason).toBe("changed-token");
   });

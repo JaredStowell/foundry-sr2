@@ -228,6 +228,17 @@ async function checkPools() {
     [actor.system.pools.combat.current, actor.system.health.stun.value],
     [3, 3],
   );
+  const secondSheet = new SR2ActorSheet(actor);
+  const earned = Number(actor.system.karma.earned);
+  const karmaUpdate = actor.update.bind(actor);
+  actor.update = async (...args) => {
+    await Promise.resolve();
+    return karmaUpdate(...args);
+  };
+  await Promise.all(
+    [sheet, secondSheet].map((s) => s._onKarmaEarnedAdjust(event({ dataset: { adjust: "1" } }))),
+  );
+  compare("S03 earned Karma across two sheets", actor.system.karma.earned, earned + 2);
 }
 
 async function checkRefresh() {
@@ -330,6 +341,13 @@ async function checkSaves() {
   compare("S05 items granted with no cash debit", actor.items.length, 0);
   preview.notify = null;
 
+  const stale = runner();
+  stale._source = { system: structuredClone(stale.system) };
+  const saved = await stale.sheet._onPoolAdjust(
+    event({ dataset: { pool: "combat", adjust: "1" } }),
+  );
+  compare("S05 prepared-only edit reported as saved", saved, false);
+
   const other = runner();
   const main = await renderSheet(other.sheet);
   const release = holdUpdates(other);
@@ -354,6 +372,7 @@ async function checkIdentity() {
   tokenActor.isToken = true;
   tokenActor.uuid = "Scene.city.Token.one.Actor.runner";
   const token = { id: "one", actor: tokenActor, scene: { id: "city" } };
+  tokenActor.parent = tokenActor.token = token;
   const uuid = tokenActor.uuid + ".Item.spell";
   tokenActor.items[0].uuid = uuid;
   game.actors = Collection.from([world]);
@@ -380,6 +399,14 @@ async function checkIdentity() {
   token.actor = world;
   await popup._onSpellCast(event({ dataset: { itemId: "spell" } }));
   compare("S08 popup re-reads the actor after relinking", invoked, 3);
+  const accepted = await tokenActor.sheet._onPoolAdjust(
+    event({ dataset: { pool: "combat", adjust: "1" } }),
+  );
+  compare(
+    "S08 old sheet refuses to edit a relinked token",
+    [accepted, tokenActor.system.pools.combat.current],
+    [false, 0],
+  );
 
   canvas.scene = token.scene;
   const second = { ...token, id: "two" };

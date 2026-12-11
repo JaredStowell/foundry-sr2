@@ -91,6 +91,25 @@ describe("purchases against one payer", () => {
     expect(ui.notifications.info).not.toHaveBeenCalled();
   });
 
+  it("returns the leader's cash when the token changes during payment", async () => {
+    const payer = actor("one");
+    const follower = actor("two", payer.id);
+    const token = { uuid: "Scene.s.Token.one" };
+    const recipient = { ...follower, isToken: true, token, parent: token };
+    token.actor = recipient;
+    payer.update.mockImplementationOnce(async (changes) => {
+      payer.system.resources.nuyen = changes["system.resources.nuyen"];
+      token.actor = follower;
+      return payer;
+    });
+    const create = vi.fn();
+    expect(await sr2Purchase({ recipient, total: 2000, create })).toBeNull();
+    expect(create).not.toHaveBeenCalled();
+    expect(payer.update).toHaveBeenCalledTimes(2);
+    expect(payer.system.resources.nuyen).toBe(3000);
+    expect(ui.notifications.error).toHaveBeenCalledWith(expect.stringContaining("token changed"));
+  });
+
   it("counts only leader-funded creation gear in both purchase views and the completion calculation", async () => {
     const payer = actor("one");
     payer.system.creation.startingNuyen = 10000;

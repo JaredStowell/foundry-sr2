@@ -24,20 +24,56 @@ export function sr2SameDocument(first, second) {
   );
 }
 
+// A removed token can still point back to its old synthetic actor. A replacement
+// can even have the same UUID. Only the live scene's token can accept the edit.
+export function sr2IsCurrentActor(actor) {
+  if (!actor?.isToken) return Boolean(actor);
+  const token = actor.token;
+  if (token?.actor !== actor) return false;
+  const tokens = token.parent?.tokens;
+  return !tokens?.get || tokens.get(token.id) === token;
+}
+
+// A capped or modified value can look correct on a sheet without changing the
+// underlying record. Inspect only submitted numbers and flags. Avoid cloning
+// an entire inventory or comparing rich text that Foundry can normalize.
+function sourceMismatch(document, requested) {
+  const source = document._source;
+  if (!source?.system) return null;
+  for (const [key, expected] of requested) {
+    if (!key.startsWith("system.") || !(Number.isFinite(expected) || typeof expected === "boolean"))
+      continue;
+    const actual = foundry.utils.getProperty(source, key);
+    if (actual === expected) continue;
+    if (typeof actual === "string" && actual.trim() && Number(actual) === expected) continue;
+    return key;
+  }
+  return null;
+}
+
 // A canceled update may resolve without a document. For numeric resource edits,
 // verify the live values as well so a rejected spend cannot grant dice or goods.
-export async function sr2WriteValues(document, patch, label, options) {
+export async function sr2WriteValues(actor, patch, label, options) {
+  // Pre-update hooks can expand dotted paths and add other derived changes.
+  const requested = Object.entries(patch);
   const matches = () =>
-    Object.entries(patch).every(
-      ([key, expected]) => foundry.utils.getProperty(document, key) === expected,
-    );
-  const actor = document.actor ?? document.parent ?? document;
+    requested.every(([key, expected]) => foundry.utils.getProperty(actor, key) === expected);
   try {
-    if (actor.isToken && actor.token?.actor !== actor) throw new Error("Token actor changed");
-    if (matches()) return true;
-    const saved = options ? await document.update(patch, options) : await document.update(patch);
-    if (saved && matches()) return true;
-    sr2AuditIssue(actor, label, "Update unconfirmed. Check the current values.");
+    if (!sr2IsCurrentActor(actor)) {
+      sr2AuditIssue(actor, label, "Token changed. Reopen the sheet before retrying.");
+      return false;
+    }
+    if (matches() && !sourceMismatch(actor, requested)) return true;
+    const saved = options ? await actor.update(patch, options) : await actor.update(patch);
+    const mismatch = sourceMismatch(actor, requested);
+    if (saved && sr2IsCurrentActor(actor) && matches() && !mismatch) return true;
+    sr2AuditIssue(
+      actor,
+      label,
+      mismatch
+        ? `Source differs for ${mismatch}. Check the current values.`
+        : "Update unconfirmed. Check the current values.",
+    );
     return false;
   } catch (error) {
     sr2AuditIssue(actor, label, "Update failed. Check the current values.");
@@ -48,15 +84,27 @@ export async function sr2WriteValues(document, patch, label, options) {
 // Foundry can normalize form values (for example HTML). A successful update
 // returns a document. For a no-op, compare only the submitted source fields.
 export async function sr2SaveSheetFields(actor, document, patch) {
-  if (!Object.keys(patch).length) return true;
+  const requested = Object.entries(patch);
+  if (!requested.length) return true;
+  let reason = "Review the edited fields before closing.";
+  const isCurrent = () =>
+    sr2IsCurrentActor(actor) &&
+    (document === actor ||
+      !document?.id ||
+      !actor.items?.get ||
+      actor.items.get(document.id) === document);
   try {
-    if (!document || (actor.isToken && actor.token?.actor !== actor)) {
-      throw new Error("The edited document changed");
-    }
+    if (!document || !isCurrent()) throw new Error("The edited document changed");
     const saved = await document.update(patch);
+    if (!isCurrent()) throw new Error("The document changed during the save");
+    const mismatch = sourceMismatch(document, requested);
+    if (mismatch) {
+      reason = `Source differs for ${mismatch}. Review before closing.`;
+      throw new Error(reason);
+    }
     if (saved) return true;
-    const source = document.toObject?.(true) ?? document;
-    const matches = Object.entries(patch).every(([key, expected]) => {
+    const source = document._source ?? document.toObject?.(true) ?? document;
+    const matches = requested.every(([key, expected]) => {
       const value = foundry.utils.getProperty(source, key);
       return (
         value === expected ||
@@ -67,7 +115,7 @@ export async function sr2SaveSheetFields(actor, document, patch) {
   } catch (error) {
     console.warn("SR2E | Failed to save sheet fields", error);
   }
-  sr2AuditIssue(actor, "Sheet save unconfirmed", "Review the edited fields before closing.");
+  sr2AuditIssue(actor, "Sheet save unconfirmed", reason);
   ui.notifications.error(
     "The sheet change was not confirmed. Check the edited fields before closing.",
   );

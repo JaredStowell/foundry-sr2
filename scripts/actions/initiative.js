@@ -3,7 +3,7 @@ import {
   sr2DelayEncounterAction as sr2DelayEncounterCombatAction,
 } from "../combat/sr2-combat.js";
 import { sr2GetInitiativeTerms } from "../rules/initiative.js";
-import { sr2SameDocument } from "../actor/document-writes.js";
+import { sr2IsCurrentActor, sr2SameDocument } from "../actor/document-writes.js";
 export { sr2GetInitiativeTerms } from "../rules/initiative.js";
 
 function sr2GetCombatsArray() {
@@ -26,6 +26,7 @@ function sr2GetSceneIdFromToken(token) {
 }
 
 function sr2GetActorEncounterToken(actor, token = null) {
+  if (actor?.isToken && !sr2IsCurrentActor(actor)) return { reason: "changed-token" };
   const currentSceneId = globalThis.canvas?.scene?.id;
   const matches = (candidate) =>
     (!actor || sr2SameDocument(candidate?.actor, actor)) &&

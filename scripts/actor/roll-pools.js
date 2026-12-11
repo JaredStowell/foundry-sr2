@@ -1,6 +1,11 @@
 import { sr2ActorPools, sr2RefreshActionPools } from "../pools.js";
 import { sr2AuditIssue } from "../audit/history.js";
-import { sr2QueueActorEdit, sr2SameDocument, sr2WriteValues } from "./document-writes.js";
+import {
+  sr2IsCurrentActor,
+  sr2QueueActorEdit,
+  sr2SameDocument,
+  sr2WriteValues,
+} from "./document-writes.js";
 
 export function sr2RollPoolLimit(pool, caps) {
   if (pool.isUnlimited) return Infinity;
@@ -55,9 +60,11 @@ export function sr2BindRollPools(html, actor, pools, caps) {
     html
       .find(".sr2-pool-notice")
       .text(
-        saved || full
-          ? "Action pools full. Karma unchanged."
-          : "Could not confirm the refill. Check the actor.",
+        !sr2IsCurrentActor(actor)
+          ? "Token changed. Reopen the sheet before rolling."
+          : saved || full
+            ? "Action pools full. Karma unchanged."
+            : "Could not confirm the refill. Check the actor.",
       );
   });
 
@@ -88,7 +95,12 @@ export async function sr2RollWithPools(html, actor, pools, caps, roll) {
   }
 
   return sr2QueueActorEdit(actor, async () => {
-    if (actor.isToken && actor.token?.actor !== actor) throw new Error("The token actor changed");
+    if (!sr2IsCurrentActor(actor)) {
+      const message = "Token changed. Reopen the sheet before rolling.";
+      sr2AuditIssue(actor, "Roll canceled", message);
+      ui.notifications.warn(message);
+      return { rolled: false };
+    }
     const balances = sr2ActorPools(actor);
     const poolsUsed = [];
     const adjustments = [];

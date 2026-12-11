@@ -987,18 +987,10 @@ export class SR2ActorSheet extends ActorSheet {
     const adjustment = parseInt(event.currentTarget?.dataset?.adjust, 10);
     if (!Number.isFinite(adjustment) || adjustment === 0) return;
 
-    // Read the actor after the preceding click has saved, so rapid clicks are not lost.
-    this._karmaEarnedUpdate = (this._karmaEarnedUpdate ?? Promise.resolve())
-      .then(() => {
-        const currentValue = Number(this.actor.system?.karma?.earned) || 0;
-        const newValue = Math.max(0, Math.floor(currentValue + adjustment));
-        return this.actor.update({ "system.karma.earned": newValue });
-      })
-      .catch((error) => {
-        console.error("SR2E | Error updating earned karma:", error);
-        ui.notifications.error("Failed to update earned karma (see console).");
-      });
-    return this._karmaEarnedUpdate;
+    return this._adjustTrackedValue("Earned Karma", () => {
+      const currentValue = Number(this.actor.system?.karma?.earned) || 0;
+      return { "system.karma.earned": Math.max(0, Math.floor(currentValue + adjustment)) };
+    });
   }
 
   /**

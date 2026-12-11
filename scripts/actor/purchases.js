@@ -3,7 +3,7 @@ import {
   sr2ComputeCreationNuyenBudgetBreakdown,
 } from "../sr2-rules.js";
 import { sr2GetSystemSetting } from "./actor-sheet-helpers.js";
-import { sr2QueueActorEdit, sr2SameDocument, sr2WriteValues } from "./document-writes.js";
+import { sr2IsCurrentActor, sr2QueueActorEdit, sr2WriteValues } from "./document-writes.js";
 import { sr2AuditIssue } from "../audit/history.js";
 
 export function sr2Buyer(recipient) {
@@ -108,10 +108,8 @@ export async function sr2Purchase({
   if (!Number.isFinite(total) || total < 0) return fail("Check the purchase total.");
   const initialMode = allowCreation && sr2UsesCreationFunds(buyer) ? "creation" : "nuyen";
   return sr2QueueActorEdit(buyer, async () => {
-    if (
-      !sr2SameDocument(buyer, sr2Buyer(recipient)) ||
-      (recipient.isToken && recipient.token?.actor !== recipient)
-    ) {
+    const current = () => sr2IsCurrentActor(recipient) && buyer === sr2Buyer(recipient);
+    if (!current()) {
       return fail("The buyer or token changed. Reopen the purchase window.");
     }
     if (buyer.isOwner === false || recipient.isOwner === false) {
@@ -150,10 +148,15 @@ export async function sr2Purchase({
           }
         : null;
     let items;
-    try {
-      items = await create(funding);
-    } catch (error) {
-      console.error("SR2E | Item creation failed", error);
+    // The payer's update can finish after the recipient was removed or relinked.
+    // In that case follow the empty-order refund path without creating any items.
+    const recipientChanged = !current();
+    if (!recipientChanged) {
+      try {
+        items = await create(funding);
+      } catch (error) {
+        console.error("SR2E | Item creation failed", error);
+      }
     }
     if (items?.length === quantity) return mode;
     if (items?.length)
@@ -173,6 +176,10 @@ export async function sr2Purchase({
         return fail("Refund failed. Check the buyer's cash before retrying.", { recorded: true });
       }
     }
-    return fail("Failed to add item to character");
+    return fail(
+      recipientChanged
+        ? "The buyer or token changed. Reopen the purchase window."
+        : "Failed to add item to character",
+    );
   });
 }

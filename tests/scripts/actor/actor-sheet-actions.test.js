@@ -90,37 +90,48 @@ describe("SR2ActorSheet action flows", () => {
     actor.update = vi.fn(async (changes) => {
       await Promise.resolve();
       actor.system.karma.earned = changes["system.karma.earned"];
+      return actor;
     });
     const sheet = new SR2ActorSheet(actor);
+    const other = new SR2ActorSheet(actor);
     const event = { preventDefault: vi.fn(), currentTarget: { dataset: { adjust: "1" } } };
 
-    await Promise.all([sheet._onKarmaEarnedAdjust(event), sheet._onKarmaEarnedAdjust(event)]);
+    const results = await Promise.all([
+      sheet._onKarmaEarnedAdjust(event),
+      sheet._onKarmaEarnedAdjust(event),
+      other._onKarmaEarnedAdjust(event),
+    ]);
 
-    expect(actor.system.karma.earned).toBe(10);
+    expect(results).toEqual([true, true, true]);
+    expect(actor.system.karma.earned).toBe(11);
     expect(actor.update.mock.calls.map(([changes]) => changes["system.karma.earned"])).toEqual([
-      9, 10,
+      9, 10, 11,
     ]);
   });
 
   it("allows another karma adjustment after a failed save", async () => {
     const SR2ActorSheet = await loadSheetClass();
-    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     const actor = { system: { karma: { earned: 9 } } };
     actor.update = vi
       .fn()
       .mockRejectedValueOnce(new Error("Save failed"))
+      .mockResolvedValueOnce(undefined)
       .mockImplementation(async (changes) => {
         actor.system.karma.earned = changes["system.karma.earned"];
+        return actor;
       });
     const sheet = new SR2ActorSheet(actor);
     const event = { preventDefault: vi.fn(), currentTarget: { dataset: { adjust: "1" } } };
 
-    await sheet._onKarmaEarnedAdjust(event);
+    expect(await sheet._onKarmaEarnedAdjust(event)).toBe(false);
+    expect(await sheet._onKarmaEarnedAdjust(event)).toBe(false);
+    expect(ui.notifications.error).toHaveBeenCalledTimes(2);
     expect(ui.notifications.error).toHaveBeenCalledWith(
-      "Failed to update earned karma (see console).",
+      "Earned Karma was not confirmed. Check the actor before retrying.",
     );
     expect(actor.system.karma.earned).toBe(9);
-    await sheet._onKarmaEarnedAdjust(event);
+    expect(await sheet._onKarmaEarnedAdjust(event)).toBe(true);
     expect(actor.system.karma.earned).toBe(10);
   });
 
@@ -134,8 +145,8 @@ describe("SR2ActorSheet action flows", () => {
         currentTarget: { dataset: { adjust } },
       });
     }
-    expect(actor.update).toHaveBeenCalledTimes(1);
-    expect(actor.update).toHaveBeenCalledWith({ "system.karma.earned": 0 });
+    expect(actor.system.karma.earned).toBe(0);
+    expect(actor.update).not.toHaveBeenCalled();
   });
 
   it("applies full-auto ranged profile damage and ammo consumption", async () => {

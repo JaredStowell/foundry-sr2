@@ -289,6 +289,102 @@ describe("live actor balances", () => {
     };
   }
 
+  function syntheticActor() {
+    const parent = { tokens: new Map() };
+    const token = { parent, id: "copy", uuid: "Scene.s.Token.copy" };
+    parent.tokens.set(token.id, token);
+    token.actor = {
+      ...runner(),
+      isToken: true,
+      parent: token,
+      token,
+      uuid: token.uuid + ".Actor.runner",
+    };
+    return token.actor;
+  }
+
+  it.each(["relinked", "deleted", "replaced"])(
+    "stops an old sheet and its open roll after a token is %s",
+    async (change) => {
+      const actor = syntheticActor();
+      const token = actor.token;
+      const sheet = await loadSheet(actor);
+      const roll = openTestRoll(sheet);
+      const spend = () =>
+        sheet._onPoolAdjust({
+          preventDefault() {},
+          currentTarget: { dataset: { pool: "combat", adjust: "-1" } },
+        });
+      expect(await spend()).toBe(true);
+      expect(actor.system.pools.combat.current).toBe(5);
+      actor.update.mockClear();
+      const pending = spend();
+      if (change === "relinked") token.actor = runner();
+      if (change === "deleted") token.parent.tokens.clear();
+      if (change === "replaced") token.parent.tokens.set(token.id, syntheticActor().token);
+      expect(await pending).toBe(false);
+      expect(await sheet._updateObject({ target: { name: "name" } }, { name: "Stale" })).toBe(
+        false,
+      );
+      expect(sheet._dirtyFields.actorFields.has("name")).toBe(true);
+      roll.pick("additional", 2);
+      expect((await roll.submit()).rolled).toBe(false);
+      expect(ui.notifications.warn).toHaveBeenCalledWith(
+        "Token changed. Reopen the sheet before rolling.",
+      );
+      expect(actor.rollDice).not.toHaveBeenCalled();
+      expect(actor.update).not.toHaveBeenCalled();
+      expect(actor.system.pools.combat.current).toBe(5);
+    },
+  );
+
+  it("never confirms a spend against an actor replaced during the update", async () => {
+    const actor = syntheticActor();
+    const sheet = await loadSheet(actor);
+    const roll = openTestRoll(sheet);
+    actor.update.mockImplementationOnce((patch) => {
+      saveDocument.call(actor, patch);
+      actor.token.actor = runner();
+      return actor;
+    });
+    roll.pick("combat", 2);
+    expect((await roll.submit()).rolled).toBe(false);
+    expect(actor.rollDice).not.toHaveBeenCalled();
+    expect(actor.token.actor.system.pools.combat.current).toBe(6);
+    expect(actor.token.actor.update).not.toHaveBeenCalled();
+  });
+
+  it("checks the token source before granting dice even when the prepared actor appears updated", async () => {
+    const actor = syntheticActor();
+    actor._source = { system: structuredClone(actor.system) };
+    const sheet = await loadSheet(actor);
+    const roll = openTestRoll(sheet);
+    roll.pick("combat", 3);
+    expect((await roll.submit()).rolled).toBe(false);
+    expect(actor.system.pools.combat.current).toBe(3);
+    expect(actor._source.system.pools.combat.current).toBe(6);
+    expect(actor.rollDice).not.toHaveBeenCalled();
+  });
+
+  it("keeps a numeric field pending until the correct source is updated", async () => {
+    const actor = syntheticActor();
+    actor._source = { system: structuredClone(actor.system) };
+    const sheet = await loadSheet(actor);
+    const field = "system.health.stun.value";
+    const data = { [field]: 4 };
+    expect(await sheet._updateObject({ target: { name: field } }, data)).toBe(false);
+    expect(sheet._dirtyFields.actorFields.has(field)).toBe(true);
+    expect(actor._source.system.health.stun.value).toBe(0);
+    actor.update.mockImplementationOnce((patch) => {
+      saveDocument.call(actor, patch);
+      actor._source.system.health.stun.value = patch[field];
+      return actor;
+    });
+    expect(await sheet._updateObject({}, data)).toBe(true);
+    expect(sheet._dirtyFields.actorFields.has(field)).toBe(false);
+    expect(actor._source.system.health.stun.value).toBe(4);
+  });
+
   it("keeps a dialog in sync through a Main reset and other edits, scoped to the actor UUID", async () => {
     const actor = runner();
     const sheet = await loadSheet(actor);

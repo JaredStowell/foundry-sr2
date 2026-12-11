@@ -14,6 +14,7 @@ For example, a caster uses four base dice, two Magic Pool dice and one Additiona
 ## Troubleshoot a session
 
 - **Pool mismatch** — compare the UUIDs and the order of spends, refills and returns. **Clear picks** leaves the actor alone. **Refill action pools** leaves Karma alone. **Reset all** on Main restores Karma as well.
+- **Source differs** — the value in the local record disagrees with the submitted number or checkbox. Check the named field on the intended actor and reopen it before retrying. The [read-only check](character-state-review.md#inspect-one-placed-token-without-changing-it) compares the source and prepared values.
 - **Roll failed** — check for **Dice returned after failed roll**. If a pool changed in the meantime, the system leaves that balance for manual review. A roll with zero successes is a completed roll.
 - **Unfinished spell** — check the cast, resistance and outcome together. If Drain is pending, use the stated target, severity and remaining dice with the GM. Resolve only the outstanding part. Casting again would start a new action.
 - **Missing money** — filter for the payer to check cash, then the recipient to check item creation. A new sponsored creation item identifies the leader’s budget. A completed creation roll shows the random amount separately from the retained balance.
