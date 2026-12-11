@@ -374,3 +374,5 @@ if (!globalThis.Application) {
 
   globalThis.Application = MockApplication;
 }
+
+if (!globalThis.FormApplication) globalThis.FormApplication = class extends Application {};

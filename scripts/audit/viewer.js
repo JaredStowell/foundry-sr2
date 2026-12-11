@@ -66,7 +66,9 @@ function choices(select, entries, selected) {
   select.value = entries.has(selected) ? selected : "";
 }
 
-export class SR2AuditLog extends Application {
+// A v14 settings submenu accepts FormApplication or ApplicationV2. The filters
+// are local to the viewer and must never submit a settings or document change.
+export class SR2AuditLog extends FormApplication {
   static get defaultOptions() {
     return foundry.utils.mergeObject(super.defaultOptions, {
       id: "sr2-audit-log",
@@ -76,11 +78,18 @@ export class SR2AuditLog extends Application {
       width: 890,
       height: 610,
       resizable: true,
+      closeOnSubmit: false,
+      submitOnClose: false,
+      submitOnChange: false,
     });
   }
 
   getData() {
     return { isGM: game.user.isGM, kinds: Object.keys(icons) };
+  }
+
+  async _updateObject() {
+    // Pressing Enter in a search field has no persistent effect.
   }
 
   readLog() {

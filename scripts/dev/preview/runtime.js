@@ -169,6 +169,7 @@ Object.assign(globalThis, {
   Actor: Document,
   Item: Document,
   Application,
+  FormApplication: class extends Application {},
   ActorSheet,
   ItemSheet,
   Dialog,
