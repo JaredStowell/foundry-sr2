@@ -107,21 +107,22 @@
 
       {{#if (eq item.type "skill")}}
       <div class="form-group">
-        <label>Rating</label>
-        <input type="number" name="system.rating" value="{{system.rating}}" data-dtype="Number"/>
+        <label>Allocated rating</label>
+        <input type="number" name="system.allocatedRating" value="{{skillRatings.allocatedRating}}" data-dtype="Number" min="0" max="{{allocationMax}}" {{#if system.isFree}}readonly{{/if}}/>
       </div>
-      
       <div class="form-group">
-        <label>Linked Attribute</label>
-        <select name="system.attribute" data-dtype="String">
-          <option value="body" {{#if (eq system.attribute "body")}}selected{{/if}}>Body</option>
-          <option value="quickness" {{#if (eq system.attribute "quickness")}}selected{{/if}}>Quickness</option>
-          <option value="strength" {{#if (eq system.attribute "strength")}}selected{{/if}}>Strength</option>
-          <option value="charisma" {{#if (eq system.attribute "charisma")}}selected{{/if}}>Charisma</option>
-          <option value="intelligence" {{#if (eq system.attribute "intelligence")}}selected{{/if}}>Intelligence</option>
-          <option value="willpower" {{#if (eq system.attribute "willpower")}}selected{{/if}}>Willpower</option>
-        </select>
+        <label>{{#if system.baseSkill}}{{system.baseSkill}}{{else}}Base rating{{/if}}</label>
+        <span>{{skillRatings.baseRating}}</span>
       </div>
+      {{#if system.concentration}}
+      <div class="form-group"><label>{{system.concentration}}</label><span>{{skillRatings.concentrationRating}}</span></div>
+      {{/if}}
+      {{#if system.specialization}}
+      <div class="form-group"><label>{{system.specialization}}</label><span>{{skillRatings.specializationRating}}</span></div>
+      {{/if}}
+      {{#if skillRatings.needsReview}}
+      <p>Saved ratings differ from the allocation. Changing the allocation will recalculate them.</p>
+      {{/if}}
       {{/if}}
 
       {{#if (eq item.type "weapon")}}

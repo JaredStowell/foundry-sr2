@@ -1,3 +1,5 @@
+import { sr2ReadSkillRatings } from "../sr2-rules.js";
+
 let skillsDataCache = null;
 let skillsDataCachePromise = null;
 
@@ -365,9 +367,9 @@ export function sr2FindWeaponSkill(actor, weapon) {
 export function sr2GetEffectiveSkillRating(skill) {
   if (!skill) return 0;
 
-  const baseRating = Number(skill.system?.baseRating) || 0;
-  const concentrationRating = Number(skill.system?.concentrationRating) || 0;
-  const specializationRating = Number(skill.system?.specializationRating) || 0;
+  const { baseRating, concentrationRating, specializationRating } = sr2ReadSkillRatings(
+    skill.system,
+  );
 
   return Math.max(baseRating, concentrationRating, specializationRating);
 }

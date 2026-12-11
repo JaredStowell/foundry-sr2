@@ -603,6 +603,7 @@
 
             <div class="skill-base-rating">
               <span class="sr2-readonly-number">{{skill.system.baseRating}}</span>
+              {{#if skill.reviewRating}}<i class="fas fa-circle-info" title="Saved ratings differ from the allocation. Check the skill before changing it." aria-label="Review saved skill ratings"></i>{{/if}}
             </div>
             
             <div class="skill-conc-rating">

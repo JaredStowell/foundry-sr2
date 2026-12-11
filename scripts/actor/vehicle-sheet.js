@@ -1,7 +1,22 @@
+import {
+  sr2CreateDirtyFieldState,
+  sr2MarkDirtyField,
+  sr2PrepareSheetSubmit,
+  sr2TrackFormEdits,
+} from "./actor-sheet-save-helpers.js";
+import { sr2QueueActorEdit, sr2SaveSheetFields } from "./document-writes.js";
+
 /**
  * Extend the basic ActorSheet with Vehicle specific functionality
  */
 export class SR2VehicleSheet extends ActorSheet {
+  _dirtyFields = sr2CreateDirtyFieldState();
+
+  _getSubmitData(updateData = {}) {
+    for (const path of Object.keys(updateData)) sr2MarkDirtyField(this._dirtyFields, path);
+    return super._getSubmitData(updateData);
+  }
+
   /** @override */
   static get defaultOptions() {
     return foundry.utils.mergeObject(super.defaultOptions, {
@@ -90,6 +105,7 @@ export class SR2VehicleSheet extends ActorSheet {
 
   /** @override */
   activateListeners(html) {
+    if (this.isEditable) sr2TrackFormEdits(html, this._dirtyFields);
     super.activateListeners(html);
 
     // Everything below here is only needed if the sheet is editable
@@ -253,39 +269,24 @@ export class SR2VehicleSheet extends ActorSheet {
 
   /** @override */
   async _updateObject(event, formData) {
-    const actorUpdates = {};
-    const itemUpdates = {};
-
-    for (const [key, value] of Object.entries(formData)) {
-      const match = key.match(/^items\.([^.]+)\.(.+)$/);
-      if (match) {
-        const itemId = match[1];
-        const itemPath = match[2];
-        itemUpdates[itemId] ||= {};
-        itemUpdates[itemId][itemPath] = value;
-        continue;
+    const { actorUpdates, itemUpdates, acknowledge } = sr2PrepareSheetSubmit(
+      this._dirtyFields,
+      event,
+      formData,
+    );
+    return sr2QueueActorEdit(this.actor, async () => {
+      let confirmed = true;
+      for (const [id, patch] of Object.entries(itemUpdates)) {
+        for (const [path, value] of Object.entries(patch)) {
+          if (path.startsWith("system.")) patch[path] = this._coerceItemFieldValue(path, value);
+        }
+        if (await sr2SaveSheetFields(this.actor, this.actor.items.get(id), patch)) acknowledge(id);
+        else confirmed = false;
       }
-
-      actorUpdates[key] = value;
-    }
-
-    for (const [itemId, updateData] of Object.entries(itemUpdates)) {
-      const item = this.actor.items.get(itemId);
-      if (!item) continue;
-
-      for (const [path, value] of Object.entries(updateData)) {
-        if (path === "name") continue;
-        if (path.startsWith("system.")) updateData[path] = this._coerceItemFieldValue(path, value);
-      }
-
-      await item.update(updateData);
-    }
-
-    if (Object.keys(actorUpdates).length > 0) {
-      await this.actor.update(actorUpdates);
-    }
-
-    return true;
+      if (await sr2SaveSheetFields(this.actor, this.actor, actorUpdates)) acknowledge();
+      else confirmed = false;
+      return confirmed;
+    });
   }
 
   _coerceItemFieldValue(path, value) {

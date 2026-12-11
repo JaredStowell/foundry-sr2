@@ -1,27 +1,26 @@
-import { sr2ComputeSkillRatingsFromAllocated, sr2SkillInferAllocatedRating } from "../sr2-rules.js";
+import {
+  sr2HasCreationLimits,
+  sr2ReadSkillRatings,
+  sr2SkillAllocationPatch,
+  sr2SkillInferAllocatedRating,
+} from "../sr2-rules.js";
 
-export function sr2ResolveSkillWithPendingAllocation(skill, allocatedRatingValue) {
+export function sr2ResolveSkillWithPendingAllocation(
+  skill,
+  allocatedRatingValue,
+  creationMode = false,
+) {
   if (!skill || !Number.isFinite(Number(allocatedRatingValue))) return skill;
 
   const allocated = Number(allocatedRatingValue);
   const currentAllocated = sr2SkillInferAllocatedRating(skill.system);
   if (allocated === currentAllocated) return skill;
 
-  const computed = sr2ComputeSkillRatingsFromAllocated({
-    ...skill.system,
-    allocatedRating: allocated,
-  });
+  const patch = sr2SkillAllocationPatch(skill.system, allocated, creationMode);
+  const system = { ...skill.system };
+  for (const [key, value] of Object.entries(patch)) system[key.slice(7)] = value;
 
-  return {
-    ...skill,
-    system: {
-      ...skill.system,
-      allocatedRating: computed.allocatedRating,
-      baseRating: computed.baseRating,
-      concentrationRating: computed.concentrationRating,
-      specializationRating: computed.specializationRating,
-    },
-  };
+  return { ...skill, name: skill.name, system };
 }
 
 export function sr2PrepareSkillRoll({
@@ -34,7 +33,12 @@ export function sr2PrepareSkillRoll({
     return { ok: false, reason: "missing-skill", error: "Skill not found for roll" };
   }
 
-  const resolvedSkill = sr2ResolveSkillWithPendingAllocation(skill, allocatedRatingValue);
+  const resolvedSkill = sr2ResolveSkillWithPendingAllocation(
+    skill,
+    allocatedRatingValue,
+    sr2HasCreationLimits(actor?.system),
+  );
+  const ratings = sr2ReadSkillRatings(resolvedSkill.system);
   const baseSkillName = resolvedSkill.system?.baseSkill || "";
   const magicRating = Number(actor?.system?.attributes?.magic?.value) || 0;
 
@@ -52,7 +56,7 @@ export function sr2PrepareSkillRoll({
 
   switch (String(rollType || "base")) {
     case "concentration":
-      skillRating = parseInt(resolvedSkill.system?.concentrationRating, 10) || 0;
+      skillRating = ratings.concentrationRating;
       if (!resolvedSkill.system?.concentration) {
         return {
           ok: false,
@@ -64,7 +68,7 @@ export function sr2PrepareSkillRoll({
       rollDescription = "Concentration";
       break;
     case "specialization":
-      skillRating = parseInt(resolvedSkill.system?.specializationRating, 10) || 0;
+      skillRating = ratings.specializationRating;
       if (!resolvedSkill.system?.specialization) {
         return {
           ok: false,
@@ -77,7 +81,7 @@ export function sr2PrepareSkillRoll({
       break;
     case "base":
     default:
-      skillRating = parseInt(resolvedSkill.system?.baseRating, 10) || 0;
+      skillRating = ratings.baseRating;
       rollDescription = "Base Skill";
       title = resolvedSkill.system?.baseSkill || resolvedSkill.name || "Unknown Skill";
       if (resolvedSkill.system?.baseSkill === "Language" && resolvedSkill.name) {

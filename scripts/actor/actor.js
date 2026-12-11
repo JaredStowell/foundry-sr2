@@ -5,6 +5,7 @@ import {
   sr2ComputeKarmaPoolTotal,
   sr2ComputeSpellLockAugmentationModifiers,
   sr2ParseFocusName,
+  sr2ReadSkillRatings,
   sr2ResolveKarmaPoolBase,
 } from "../sr2-rules.js";
 import {
@@ -219,11 +220,8 @@ export class SR2Actor extends Actor {
   _getSkillMaxRatingValue(skill) {
     if (!skill?.system) return 0;
 
-    const baseRating = Number(skill.system.baseRating) || 0;
-    const concRating = Number(skill.system.concentrationRating) || 0;
-    const specRating = Number(skill.system.specializationRating) || 0;
-    const legacyRating = Number(skill.system.rating) || 0;
-    return Math.max(baseRating, concRating, specRating, legacyRating);
+    const ratings = sr2ReadSkillRatings(skill.system);
+    return Math.max(ratings.baseRating, ratings.concentrationRating, ratings.specializationRating);
   }
 
   /**

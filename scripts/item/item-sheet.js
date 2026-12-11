@@ -1,9 +1,23 @@
 /**
  * Extend the basic ItemSheet with Shadowrun 2E specific functionality
  */
-import { sr2ParseFocusName } from "../sr2-rules.js";
+import {
+  sr2HasCreationLimits,
+  sr2ParseFocusName,
+  sr2ReadSkillRatings,
+  sr2SkillAllocationPatch,
+} from "../sr2-rules.js";
+import {
+  sr2CreateDirtyFieldState,
+  sr2MarkDirtyField,
+  sr2PrepareSheetSubmit,
+  sr2TrackFormEdits,
+} from "../actor/actor-sheet-save-helpers.js";
+import { sr2QueueActorEdit, sr2SaveSheetFields } from "../actor/document-writes.js";
 
 export class SR2ItemSheet extends ItemSheet {
+  _dirtyFields = sr2CreateDirtyFieldState();
+
   /** @override */
   static get defaultOptions() {
     return foundry.utils.mergeObject(super.defaultOptions, {
@@ -79,17 +93,49 @@ export class SR2ItemSheet extends ItemSheet {
 
     context.system = itemData.system;
     context.flags = itemData.flags;
+    if (itemData.type === "skill") {
+      context.skillRatings = sr2ReadSkillRatings(context.system);
+      context.allocationMax = sr2HasCreationLimits(actor?.system) ? 6 : 99;
+    }
 
     return context;
   }
 
   /** @override */
   activateListeners(html) {
+    if (this.isEditable) sr2TrackFormEdits(html, this._dirtyFields);
     super.activateListeners(html);
+  }
 
-    // Everything below here is only needed if the sheet is editable
-    if (!this.isEditable) return;
+  _getSubmitData(updateData = {}) {
+    for (const path of Object.keys(updateData)) sr2MarkDirtyField(this._dirtyFields, path);
+    return super._getSubmitData(updateData);
+  }
 
-    // Roll handlers, click handlers, etc. would go here
+  async _updateObject(event, formData) {
+    const { actorUpdates: patch, acknowledge } = sr2PrepareSheetSubmit(
+      this._dirtyFields,
+      event,
+      formData,
+    );
+    const item = this.item ?? this.object;
+    const owner = item.parent ?? item;
+    return sr2QueueActorEdit(owner, async () => {
+      if (item.type === "skill" && Object.hasOwn(patch, "system.allocatedRating")) {
+        const requested = patch["system.allocatedRating"];
+        delete patch["system.allocatedRating"];
+        Object.assign(
+          patch,
+          sr2SkillAllocationPatch(
+            item.system,
+            requested,
+            sr2HasCreationLimits(item.parent?.system),
+          ),
+        );
+      }
+      const saved = await sr2SaveSheetFields(owner, item, patch);
+      if (saved) acknowledge();
+      return saved;
+    });
   }
 }

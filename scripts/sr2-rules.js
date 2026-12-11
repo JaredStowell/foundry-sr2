@@ -476,6 +476,43 @@ export function sr2ComputeSkillRatingsFromAllocated(skillSystem) {
   };
 }
 
+// Saved ratings may include legacy or hand-entered values. Keep them visible
+// until the player edits the allocation. Reading a sheet must never migrate it.
+export function sr2ReadSkillRatings(system = {}) {
+  const derived = sr2ComputeSkillRatingsFromAllocated(system);
+  const stored = {
+    baseRating: Number(system.baseRating) || 0,
+    concentrationRating: Number(system.concentrationRating) || 0,
+    specializationRating: Number(system.specializationRating) || 0,
+  };
+  if (!Object.keys(stored).some((key) => system[key] != null)) return derived;
+  if (
+    !derived.allocatedRating &&
+    !Object.values(stored).some((value) => value > 0) &&
+    Number(system.rating) > 0
+  )
+    stored.baseRating = Number(system.rating);
+  return {
+    ...derived,
+    ...stored,
+    needsReview: Object.keys(stored).some((key) => derived[key] !== stored[key]),
+  };
+}
+
+// Clamp before deriving all four fields together, regardless of the editor.
+export function sr2SkillAllocationPatch(system, requested, creationMode) {
+  if (system.isFree) return {};
+  const min = system.baseSkill ? sr2ComputeSkillRatingsFromAllocated(system).minAllocated : 0;
+  const allocatedRating = sr2Clamp(parseInt(requested, 10) || 0, min, creationMode ? 6 : 99);
+  const ratings = sr2ComputeSkillRatingsFromAllocated({ ...system, allocatedRating });
+  return {
+    "system.allocatedRating": ratings.allocatedRating,
+    "system.baseRating": ratings.baseRating,
+    "system.concentrationRating": ratings.concentrationRating,
+    "system.specializationRating": ratings.specializationRating,
+  };
+}
+
 export function sr2ComputeSkillPointsSpent(skillItems) {
   return (skillItems || []).reduce((sum, skill) => {
     if (!skill?.system?.baseSkill) return sum;

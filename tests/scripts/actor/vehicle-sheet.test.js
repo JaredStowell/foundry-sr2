@@ -110,6 +110,32 @@ describe("SR2VehicleSheet", () => {
     expect(context.modifications.map((item) => item.id)).toEqual(["mod-1"]);
   });
 
+  it("saves the changed vehicle field without restoring stale damage or item values", async () => {
+    const VehicleSheet = await loadVehicleSheetClass();
+    const item = { id: "sensor", update: vi.fn() };
+    const actor = {
+      items: createItemCollection([item]),
+      system: { health: { value: 3 }, speed: 100 },
+      update: vi.fn(async (changes) => {
+        for (const [path, value] of Object.entries(changes))
+          foundry.utils.setProperty(actor, path, value);
+        return actor;
+      }),
+    };
+    const sheet = new VehicleSheet(actor);
+    const stale = {
+      "system.speed": 120,
+      "system.health.value": 6,
+      "items.sensor.system.rating": 3,
+    };
+    await sheet._updateObject({ target: { name: "system.speed" } }, stale);
+    expect(actor.update).toHaveBeenCalledWith({ "system.speed": 120 });
+    expect(actor.system.health.value).toBe(3);
+    expect(item.update).not.toHaveBeenCalled();
+    await sheet._updateObject({}, stale);
+    expect(actor.update).toHaveBeenCalledTimes(1);
+  });
+
   it("saves inline embedded item edits from the vehicle sheet", async () => {
     const SR2VehicleSheet = await loadVehicleSheetClass();
     const item = {

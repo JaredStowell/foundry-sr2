@@ -31,7 +31,7 @@ export async function sr2WriteValues(document, patch, label, options) {
     Object.entries(patch).every(
       ([key, expected]) => foundry.utils.getProperty(document, key) === expected,
     );
-  const actor = document.actor ?? document;
+  const actor = document.actor ?? document.parent ?? document;
   try {
     if (actor.isToken && actor.token?.actor !== actor) throw new Error("Token actor changed");
     if (matches()) return true;
@@ -43,4 +43,33 @@ export async function sr2WriteValues(document, patch, label, options) {
     sr2AuditIssue(actor, label, "Update failed. Check the current values.");
     throw error;
   }
+}
+
+// Foundry can normalize form values (for example HTML). A successful update
+// returns a document. For a no-op, compare only the submitted source fields.
+export async function sr2SaveSheetFields(actor, document, patch) {
+  if (!Object.keys(patch).length) return true;
+  try {
+    if (!document || (actor.isToken && actor.token?.actor !== actor)) {
+      throw new Error("The edited document changed");
+    }
+    const saved = await document.update(patch);
+    if (saved) return true;
+    const source = document.toObject?.(true) ?? document;
+    const matches = Object.entries(patch).every(([key, expected]) => {
+      const value = foundry.utils.getProperty(source, key);
+      return (
+        value === expected ||
+        (typeof value === "object" && JSON.stringify(value) === JSON.stringify(expected))
+      );
+    });
+    if (matches) return true;
+  } catch (error) {
+    console.warn("SR2E | Failed to save sheet fields", error);
+  }
+  sr2AuditIssue(actor, "Sheet save unconfirmed", "Review the edited fields before closing.");
+  ui.notifications.error(
+    "The sheet change was not confirmed. Check the edited fields before closing.",
+  );
+  return false;
 }

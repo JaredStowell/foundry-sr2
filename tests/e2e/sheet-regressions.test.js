@@ -114,6 +114,62 @@ describe("sheet save and reset regressions", () => {
     expect(actor.update).not.toHaveBeenCalled();
   });
 
+  it("retains the next revision and unrelated notes typed while a save is pending", async () => {
+    const actor = { system: {}, update: vi.fn(saveDocument) };
+    const sheet = await loadSheet(actor);
+    const html = $('<form><input name="name"><textarea name="system.biography"></textarea></form>');
+    sheet._trackDirtyFormFields(html);
+    let release;
+    const started = new Promise((resolve) =>
+      actor.update.mockImplementationOnce(
+        (changes) =>
+          new Promise((finish) => {
+            release = () => finish(saveDocument.call(actor, changes));
+            resolve();
+          }),
+      ),
+    );
+    const pending = sheet._updateObject({ target: { name: "name" } }, { name: "First" });
+    await started;
+    html.find("input").val("Second").trigger("input");
+    html.find("textarea").val("Keep this").trigger("input");
+    release();
+    expect(await pending).toBe(true);
+    expect(sheet._dirtyFields.actorFields).toEqual(new Set(["name", "system.biography"]));
+    await sheet._updateObject(
+      {},
+      { name: "Second", "system.biography": "Keep this", "system.resources.nuyen": 0 },
+    );
+    expect(actor.name).toBe("Second");
+    expect(actor.system).toEqual({ biography: "Keep this" });
+    expect(sheet._dirtyFields.actorFields.size).toBe(0);
+    expect(sheet._dirtyFields.revisions.size).toBe(0);
+  });
+
+  it("acknowledges only successful documents, retries unsaved items and accepts a no-op", async () => {
+    const item = {
+      type: "gear",
+      name: "Old",
+      update: vi.fn(saveDocument).mockResolvedValueOnce(undefined),
+    };
+    const actor = { system: {}, items: new Map([["gear", item]]), update: vi.fn(saveDocument) };
+    const sheet = await loadSheet(actor);
+    const form = $('<form><input name="items.gear.name"><input name="name"></form>');
+    sheet._trackDirtyFormFields(form);
+    form.find("input").trigger("change");
+    expect(await sheet._updateObject({}, { "items.gear.name": "Kit", name: "Anna" })).toBe(false);
+    expect(actor.name).toBe("Anna");
+    expect(item.name).toBe("Old");
+    expect(sheet._dirtyFields.itemFields.get("gear").has("name")).toBe(true);
+    expect(await sheet._updateObject({}, { "items.gear.name": "Kit", name: "Stale" })).toBe(true);
+    expect(item.name).toBe("Kit");
+    expect(actor.name).toBe("Anna");
+    expect(sheet._dirtyFields.itemFields.size).toBe(0);
+    actor.update.mockResolvedValueOnce(undefined);
+    expect(await sheet._updateObject({ target: { name: "name" } }, { name: "Anna" })).toBe(true);
+    expect(sheet._dirtyFields.revisions.size).toBe(0);
+  });
+
   it("saves explicit portrait updates from FilePicker without submitting stale fields", async () => {
     const actor = { system: {}, update: vi.fn(saveDocument) };
     const sheet = await loadSheet(actor);

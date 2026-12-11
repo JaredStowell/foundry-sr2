@@ -2,11 +2,13 @@ export function sr2CreateDirtyFieldState() {
   return {
     actorFields: new Set(),
     itemFields: new Map(),
+    revisions: new Map(),
   };
 }
 
 export function sr2MarkDirtyField(dirty, fieldName) {
   if (!dirty || typeof fieldName !== "string" || !fieldName) return;
+  dirty.revisions.set(fieldName, Symbol());
 
   const itemMatch = fieldName.match(/^items\.([^.]+)\.(.+)$/);
   if (itemMatch) {
@@ -19,9 +21,49 @@ export function sr2MarkDirtyField(dirty, fieldName) {
   dirty.actorFields.add(fieldName);
 }
 
-export function sr2ClearDirtyFieldState(dirty) {
-  dirty?.actorFields?.clear?.();
-  dirty?.itemFields?.clear?.();
+export function sr2TrackFormEdits(html, dirty) {
+  html.find("input[name], select[name], textarea[name]").on("input change", (event) => {
+    sr2MarkDirtyField(dirty, event.currentTarget.name);
+  });
+}
+
+// Snapshot the fields of this submission before its first await. Only acknowledge
+// the same revision after a confirmed save, including edits to embedded items.
+export function sr2PrepareSheetSubmit(dirty, event, formData) {
+  const changed = event?.target?.name || event?.currentTarget?.name;
+  if (changed && Object.hasOwn(formData, changed)) sr2MarkDirtyField(dirty, changed);
+  const actorUpdates = {};
+  const itemUpdates = {};
+  for (const [key, value] of Object.entries(formData)) {
+    const match = key.match(/^items\.([^.]+)\.(.+)$/);
+    if (match) {
+      const [, id, path] = match;
+      (itemUpdates[id] ??= {})[path] = value;
+    } else actorUpdates[key] = value;
+  }
+  const edits = sr2FilterUpdatesToDirtyFields({ actorUpdates, itemUpdates, dirty });
+  const submitted = new Map();
+  const snapshot = (id, patch) => {
+    const fields = Object.keys(patch).map((path) => {
+      const key = id ? `items.${id}.${path}` : path;
+      return { path, key, revision: dirty?.revisions.get(key) };
+    });
+    submitted.set(id, fields);
+  };
+  snapshot(null, edits.actorUpdates);
+  for (const [id, patch] of Object.entries(edits.itemUpdates)) snapshot(id, patch);
+
+  const acknowledge = (id = null) => {
+    if (!dirty) return;
+    const paths = id ? dirty.itemFields.get(id) : dirty.actorFields;
+    for (const { path, key, revision } of submitted.get(id) ?? []) {
+      if (dirty.revisions.get(key) !== revision) continue;
+      paths?.delete(path);
+      dirty.revisions.delete(key);
+    }
+    if (id && !paths?.size) dirty.itemFields.delete(id);
+  };
+  return { ...edits, acknowledge };
 }
 
 export function sr2FilterUpdatesToDirtyFields({ actorUpdates = {}, itemUpdates = {}, dirty }) {

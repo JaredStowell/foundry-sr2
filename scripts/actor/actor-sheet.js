@@ -17,6 +17,8 @@ import {
   sr2ParseFocusName,
   sr2InferFocusBondCostForGearItem,
   sr2NormalizeContactLevel,
+  sr2ReadSkillRatings,
+  sr2SkillAllocationPatch,
   sr2SkillInferAllocatedRating,
 } from "../sr2-rules.js";
 import { sr2LogDebug } from "../utils/logger.js";
@@ -25,7 +27,7 @@ import { sr2ActionFlags } from "../audit/messages.js";
 import { sr2AuditIssue } from "../audit/history.js";
 import { SR2AuditLog } from "../audit/viewer.js";
 import { sr2ActorPools, sr2CanUserUpdateActor, SR2_ALL_POOL_KEYS } from "../pools.js";
-import { sr2QueueActorEdit, sr2SameDocument, sr2WriteValues } from "./document-writes.js";
+import { sr2QueueActorEdit, sr2SameDocument, sr2SaveSheetFields, sr2WriteValues } from "./document-writes.js";
 import { sr2BindRollPools, sr2RollPoolLimit, sr2SpendRollPools } from "./roll-pools.js";
 import {
   ensureEncounterCombatant,
@@ -82,9 +84,9 @@ import {
 } from "./actor-sheet-helpers.js";
 import {
   sr2BuildLifestyleUpdatesFromFormFields,
-  sr2ClearDirtyFieldState,
+  sr2PrepareSheetSubmit,
   sr2CreateDirtyFieldState,
-  sr2FilterUpdatesToDirtyFields,
+  sr2TrackFormEdits,
   sr2MarkDirtyField,
 } from "./actor-sheet-save-helpers.js";
 
@@ -619,15 +621,11 @@ export class SR2ActorSheet extends ActorSheet {
         if (!skill.system.baseSkill) skill.system.baseSkill = "";
         if (!skill.system.concentration) skill.system.concentration = "";
         if (!skill.system.specialization) skill.system.specialization = "";
-        if (typeof skill.system.baseRating !== "number") skill.system.baseRating = 0;
-        if (typeof skill.system.concentrationRating !== "number")
-          skill.system.concentrationRating = 0;
-        if (typeof skill.system.specializationRating !== "number")
-          skill.system.specializationRating = 0;
         if (typeof skill.system.isFree !== "boolean") skill.system.isFree = false;
 
         // Ensure allocated rating exists in the template context and compute SR2 conc/spec math for display
-        const computed = sr2ComputeSkillRatingsFromAllocated(skill.system);
+        const computed = sr2ReadSkillRatings(skill.system);
+        skill.reviewRating = computed.needsReview;
         skill.system.allocatedRating = computed.allocatedRating;
         skill.system.baseRating = computed.baseRating;
         skill.system.concentrationRating = computed.concentrationRating;
@@ -1273,30 +1271,11 @@ export class SR2ActorSheet extends ActorSheet {
       return;
     }
 
-    const baseSkill = item.system.baseSkill || "";
-    let nextAllocated = parseInt(element.value, 10);
-    if (!Number.isFinite(nextAllocated)) nextAllocated = 0;
-
-    const preview = { ...item.system, allocatedRating: nextAllocated };
-    const computedPreview = sr2ComputeSkillRatingsFromAllocated(preview);
-
-    // Starting skills must have a minimum rating (SR2 p. 45). Allow 0 only if no base skill selected.
-    const minAllocated = baseSkill ? computedPreview.minAllocated : 0;
-    const maxAllocated = this._isCreationMode() ? 6 : 99;
-
-    nextAllocated = sr2Clamp(nextAllocated, minAllocated, maxAllocated);
-
-    const computed = sr2ComputeSkillRatingsFromAllocated({
-      ...item.system,
-      allocatedRating: nextAllocated,
-    });
-
-    await item.update({
-      "system.allocatedRating": computed.allocatedRating,
-      "system.baseRating": computed.baseRating,
-      "system.concentrationRating": computed.concentrationRating,
-      "system.specializationRating": computed.specializationRating,
-    });
+    // Blurring an unchanged field must not restore the value from an old sheet.
+    if (event.type === "blur" &&
+        !this._dirtyFields?.itemFields.get(skillId)?.has("system.allocatedRating")) return;
+    const name = `items.${skillId}.system.allocatedRating`;
+    await this._updateObject({ target: { name } }, { [name]: element.value });
   }
 
   _onSkillAllocatedRatingInput(event) {
@@ -4218,12 +4197,10 @@ export class SR2ActorSheet extends ActorSheet {
     this._updateQueue.clear();
 
     try {
-      await this.actor.update(updateData);
+      const saved = await this._adjustTrackedValue("Condition adjustment", () => updateData);
+      if (!saved) this._synchronizeUIState();
     } catch (error) {
       console.error("SR2E | Failed to process update queue:", error);
-      ui.notifications.error(
-        "Failed to save changes. You may not have permission to modify this character.",
-      );
     }
   }
 
@@ -4500,45 +4477,11 @@ export class SR2ActorSheet extends ActorSheet {
 
   /** @override */
   async _updateObject(event, formData) {
-    const changedField = event?.target?.name || event?.currentTarget?.name;
-    if (changedField && Object.prototype.hasOwnProperty.call(formData, changedField)) {
-      sr2MarkDirtyField(this._dirtyFields, changedField);
-    }
-    // Separate actor updates from item updates
-    let actorUpdates = {};
-    let itemUpdates = {};
+    const edits = sr2PrepareSheetSubmit(this._dirtyFields, event, formData);
+    return sr2QueueActorEdit(this.actor, () => this._saveSheetChanges(edits));
+  }
 
-    for (const [key, value] of Object.entries(formData)) {
-      if (key.startsWith("items.")) {
-        // This is an item update
-        const match = key.match(/^items\.([^.]+)\.(.+)$/);
-        if (match) {
-          const itemId = match[1];
-          const itemPath = match[2];
-
-          if (!itemUpdates[itemId]) {
-            itemUpdates[itemId] = {};
-          }
-
-          // Handle skill rating fields to ensure they're numbers
-          if (itemPath.includes("Rating")) {
-            itemUpdates[itemId][itemPath] = parseInt(value) || 0;
-          } else {
-            itemUpdates[itemId][itemPath] = value;
-          }
-        }
-      } else {
-        // This is an actor update
-        actorUpdates[key] = value;
-      }
-    }
-
-    ({ actorUpdates, itemUpdates } = sr2FilterUpdatesToDirtyFields({
-      actorUpdates,
-      itemUpdates,
-      dirty: this._dirtyFields,
-    }));
-
+  async _saveSheetChanges({ actorUpdates, itemUpdates, acknowledge }) {
     const creationMode = this._isCreationMode();
     const totalSkillPoints = Number(this.actor.system.creation?.skillPoints) || 0;
     const totalAttributePoints = Number(this.actor.system.creation?.attributePoints) || 0;
@@ -4579,12 +4522,17 @@ export class SR2ActorSheet extends ActorSheet {
       return spent;
     };
 
-    // Update items first
+    // Keep unsaved fields pending even when another document saves successfully.
+    let confirmed = true;
     for (const [itemId, updateData] of Object.entries(itemUpdates)) {
       const item = this.actor.items.get(itemId);
       if (item) {
+        for (const key of Object.keys(updateData)) {
+          if (key.endsWith("Rating")) updateData[key] = parseInt(updateData[key], 10) || 0;
+        }
         // Creation-mode clamping and SR2 conc/spec math
-        if (item.type === "skill") {
+        if (item.type === "skill" && ["baseSkill", "concentration", "specialization", "allocatedRating"]
+          .some(key => Object.hasOwn(updateData, "system." + key))) {
           const nextSystem = {
             ...item.system,
             baseSkill: updateData["system.baseSkill"] ?? item.system.baseSkill,
@@ -4594,15 +4542,8 @@ export class SR2ActorSheet extends ActorSheet {
             isFree: updateData["system.isFree"] ?? item.system.isFree,
           };
 
-          const computed = sr2ComputeSkillRatingsFromAllocated(nextSystem);
-          const shouldClampAllocated =
-            creationMode && !nextSystem.isFree && nextSystem.baseSkill !== "Language";
-          updateData["system.allocatedRating"] = shouldClampAllocated
-            ? Math.min(computed.allocatedRating, 6)
-            : computed.allocatedRating;
-          updateData["system.baseRating"] = computed.baseRating;
-          updateData["system.concentrationRating"] = computed.concentrationRating;
-          updateData["system.specializationRating"] = computed.specializationRating;
+          if (nextSystem.isFree) delete updateData["system.allocatedRating"];
+          else Object.assign(updateData, sr2SkillAllocationPatch(nextSystem, nextSystem.allocatedRating, creationMode));
         }
 
         if (item.type === "spell" && updateData["system.force"] !== undefined) {
@@ -4627,12 +4568,11 @@ export class SR2ActorSheet extends ActorSheet {
         }
 
         clampStartingRating(item, updateData);
-
-        await item.update(updateData);
       }
+      if (await sr2SaveSheetFields(this.actor, item, updateData)) acknowledge(itemId);
+      else confirmed = false;
     }
 
-    // Then update actor if there are actor-level changes
     if (Object.keys(actorUpdates).length > 0) {
       // Sync legacy lifestyle fields from the multi-lifestyle list
       const existingLifestyles = this._getNormalizedLifestylesFromActor();
@@ -4666,17 +4606,14 @@ export class SR2ActorSheet extends ActorSheet {
         newAttributeValues[key] = Number.isFinite(value) ? value : 0;
         if (actorUpdates[path] !== undefined) actorUpdates[path] = newAttributeValues[key];
       }
-      await this.object.update(actorUpdates);
+      if (await sr2SaveSheetFields(this.actor, this.actor, actorUpdates)) acknowledge();
+      else confirmed = false;
     }
-
-    sr2ClearDirtyFieldState(this._dirtyFields);
-    return true;
+    return confirmed;
   }
 
   _trackDirtyFormFields(html) {
-    html.find("input[name], select[name], textarea[name]").on("input change", (event) => {
-      sr2MarkDirtyField(this._dirtyFields, event.currentTarget?.name);
-    });
+    sr2TrackFormEdits(html, this._dirtyFields);
   }
 
   /**
