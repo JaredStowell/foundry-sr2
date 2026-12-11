@@ -235,7 +235,7 @@ export function sr2HasCreationLimits(system) {
 
 export function sr2ComputeCreationNuyenBudgetBreakdown(system, items, options = {}) {
   const budgetNuyen = Number(system?.creation?.startingNuyen) || 0;
-  const itemCost = sr2ComputeItemNuyenSpent(items);
+  const itemCost = sr2ComputeItemNuyenSpent(items) + sr2ComputeItemNuyenSpent(options.fundedItems);
 
   const rawLifestyles = system?.resources?.lifestyles;
   const lifestyles =

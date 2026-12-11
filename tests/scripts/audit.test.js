@@ -147,6 +147,19 @@ describe("confirmed document history", () => {
   const update = (doc, changes, options, previous, type = "Actor") =>
     sr2DocumentEvent({ type, verb: "updated", doc, changes, previous, options, userId: "gm" });
 
+  it("identifies a sponsored purchase without copying private flags or unrelated actor data", () => {
+    const doc = {
+      type: "gear",
+      name: "Radio",
+      parent: actor,
+      system: { quantity: 2, price: 120 },
+      flags: { shadowrun2e: { creationPurchase: { buyer: "private-payer" } } },
+    };
+    const row = sr2DocumentEvent({ type: "Item", verb: "created", doc, userId: "gm" });
+    expect(row.summary).toBe("Leader's creation budget · ¥240 · 2 item(s)");
+    expect(JSON.stringify(row)).not.toContain("private-payer");
+  });
+
   it("shows old, submitted and prepared values without capturing text or flags", () => {
     const prior = sr2RememberValues(actor);
     actor.system.pools.hacking.current = 4;

@@ -47,6 +47,7 @@ import { registerCreationRuleHooks } from "./hooks/creation-rules.js";
 import { sr2ApplyCharacterPrioritiesOnCreate } from "./hooks/priority-bootstrap.js";
 import { registerChatCommandHooks } from "./hooks/chat-commands.js";
 import { registerAuditHooks } from "./audit/history.js";
+import { registerPurchaseHooks } from "./actor/purchases.js";
 import { SR2AuditLog } from "./audit/viewer.js";
 import "./hotbar.js";
 import { sr2GetRacialAttributeBounds, sr2GetRacialTraits } from "./sr2-rules.js";
@@ -222,6 +223,7 @@ Hooks.once("init", async function () {
   registerSystemSettings();
   registerChatCommandHooks();
   registerAuditHooks();
+  registerPurchaseHooks();
 
   // Preload Handlebars templates
   preloadHandlebarsTemplates();

@@ -28,6 +28,7 @@ import { sr2AuditIssue } from "../audit/history.js";
 import { SR2AuditLog } from "../audit/viewer.js";
 import { sr2ActorPools, sr2CanUserUpdateActor, SR2_ALL_POOL_KEYS } from "../pools.js";
 import { sr2QueueActorEdit, sr2SameDocument, sr2SaveSheetFields, sr2WriteValues } from "./document-writes.js";
+import { sr2FundedItems } from "./purchases.js";
 import { sr2BindRollPools, sr2RollPoolLimit, sr2SpendRollPools } from "./roll-pools.js";
 import {
   ensureEncounterCombatant,
@@ -399,6 +400,7 @@ export class SR2ActorSheet extends ActorSheet {
       // Creation resources helpers (lifestyle + extras)
       const budgetOptions = {
         disableBuddies: context.sr2Settings.disableBuddies,
+        fundedItems: sr2FundedItems(this.actor),
       };
       if (
         actorData.type === "character" &&
@@ -1375,7 +1377,7 @@ export class SR2ActorSheet extends ActorSheet {
     const disableBuddies =
       contactLevelsEnabled || Boolean(sr2GetSystemSetting("disableBuddies", false));
     const metatype = this.actor.system?.details?.metatype || "human";
-    const budgetOptions = { disableBuddies };
+    const budgetOptions = { disableBuddies, fundedItems: sr2FundedItems(this.actor) };
     const linkedActors =
       game?.actors?.filter((a) => a.system?.details?.leaderId === this.actor.id) ?? [];
     const leaderContacts = linkedActors

@@ -222,6 +222,11 @@ export function sr2DocumentEvent({
   } else {
     const name = type === "ActiveEffect" ? "Effect" : (doc.type ?? "Item");
     row.title = `${name} ${verb} · ${String(doc.name ?? "").slice(0, 90)}`;
+    if (type === "Item" && !updated && doc.flags?.shadowrun2e?.creationPurchase) {
+      const quantity = Math.max(1, Number(doc.system?.quantity) || 1);
+      const cost = quantity * Math.max(0, Number(doc.system?.price) || 0);
+      row.details.push("Leader's creation budget", `¥${cost} · ${quantity} item(s)`);
+    }
   }
   if (updated && !row.details.length) return null;
   row.summary = row.details.splice(0, 2).join(" · ") || `${type} ${verb}`;

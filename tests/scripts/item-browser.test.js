@@ -199,6 +199,7 @@ describe("SR2ItemBrowser addItem", () => {
         for (const [path, value] of Object.entries(updates)) {
           foundry.utils.setProperty(actor, path, value);
         }
+        return actor;
       }),
       createEmbeddedDocuments: vi.fn(async () => [{ id: "bio-2" }]),
     };
@@ -242,6 +243,7 @@ describe("SR2ItemBrowser addItem", () => {
         for (const [path, value] of Object.entries(updates)) {
           foundry.utils.setProperty(actor, path, value);
         }
+        return actor;
       }),
       createEmbeddedDocuments: vi.fn(async () => {
         throw new Error("create failed");

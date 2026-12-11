@@ -1,12 +1,15 @@
+import {
+  sr2Buyer,
+  sr2PurchaseFunds,
+  sr2Purchase,
+  sr2UsesCreationFunds,
+} from "./actor/purchases.js";
 /**
  * Item Browser for Shadowrun 2E
  * Allows browsing and adding items from JSON data files
  */
 import {
   sr2InferCombatSpellDamageLevelFromName,
-  sr2ComputeContactLevelSummary,
-  sr2ComputeCreationNuyenBudgetBreakdown,
-  sr2HasCreationLimits,
   sr2InferFocusBondCostForGearItem,
 } from "./sr2-rules.js";
 import {
@@ -453,23 +456,28 @@ export class SR2ItemBrowser extends Application {
   /**
    * Add item to character (can be overridden for custom behavior)
    */
-  async addItem(itemData, { notify = true } = {}) {
+  async addItem(itemData, { notify = true, funding } = {}) {
     const documentType = this.itemType === "vrprogram" ? "program" : this.itemType;
 
     // Create the item data for Foundry
     const newItemData = {
       name: itemData.name,
       type: documentType,
+      ...(funding ? { flags: { shadowrun2e: { creationPurchase: funding } } } : {}),
       system: this._createSystemData(itemData),
     };
 
     try {
       const createdItems = await this.actor.createEmbeddedDocuments("Item", [newItemData]);
+      if (!createdItems?.[0]) {
+        if (notify) ui.notifications.error("The item was not added.");
+        return null;
+      }
       if (notify) ui.notifications.info(`Added ${itemData.name} to ${this.actor.name}`);
       return createdItems[0];
     } catch (error) {
       console.error("Failed to add item:", error);
-      ui.notifications.error("Failed to add item to character");
+      if (notify) ui.notifications.error("Failed to add item to character");
       return null;
     }
   }
@@ -483,47 +491,24 @@ export class SR2ItemBrowser extends Application {
     const itemData = this.filteredItems[itemIndex];
     if (!itemData) return;
 
-    const buyer = this._getBuyerActor();
-    if (!buyer) return;
-
     const cost = this._parseNuyenCost(itemData.cost);
     if (cost.value === null) {
       ui.notifications.warn(`Can't buy ${itemData.name}: cost is not a number.`);
       return;
     }
 
-    const purchaseFunds = this._getPurchaseFunds(buyer);
-    const buyerNuyen = purchaseFunds.value;
-    if (purchaseFunds.mode !== "creation" && buyerNuyen < cost.value) {
-      const label = purchaseFunds.mode === "creation" ? "resource budget" : "nuyen";
-      ui.notifications.warn(`Not enough ${label} to buy ${itemData.name}.`);
-      return;
-    }
-
-    if (purchaseFunds.mode !== "creation") {
-      try {
-        await buyer.update({ "system.resources.nuyen": buyerNuyen - cost.value });
-      } catch (error) {
-        console.error("Failed to deduct nuyen:", error);
-        ui.notifications.error("Failed to deduct nuyen for purchase.");
-        return;
-      }
-    }
-
-    const createdItem = await this.addItem(itemData, { notify: false });
-    if (!createdItem) {
-      if (purchaseFunds.mode !== "creation") {
-        try {
-          const currentNuyen = this._getActorNuyen(buyer);
-          await buyer.update({ "system.resources.nuyen": currentNuyen + cost.value });
-        } catch (error) {
-          console.error("Failed to refund nuyen after purchase failure:", error);
-        }
-      }
-      return;
-    }
-
-    if (purchaseFunds.mode === "creation") {
+    const mode = await sr2Purchase({
+      recipient: this.actor,
+      total: cost.value,
+      allowCreation: this._supportsNuyenPurchases(),
+      allowOverBudget: true, // Existing creation planning permits an overspent draft.
+      create: async (funding) => {
+        const created = await this.addItem(itemData, { notify: false, funding });
+        return created ? [created] : [];
+      },
+    });
+    if (!mode) return;
+    if (mode === "creation") {
       ui.notifications.info(
         `Added ${itemData.name} to purchases (¥${cost.value} from resource budget).`,
       );
@@ -690,75 +675,19 @@ export class SR2ItemBrowser extends Application {
   }
 
   _getBuyerActor() {
-    const leaderId = this.actor?.system?.details?.leaderId;
-    const leader = leaderId && game?.actors ? game.actors.get(leaderId) : null;
-    return leader || this.actor;
-  }
-
-  _getActorNuyen(actor) {
-    const nuyen = actor?.system?.resources?.nuyen;
-    const value = Number(nuyen);
-    return Number.isFinite(value) ? value : 0;
+    return sr2Buyer(this.actor);
   }
 
   _supportsNuyenPurchases() {
     return ["cyberware", "bioware", "weapon", "armor", "gear"].includes(this.itemType);
   }
 
-  _getSystemSetting(key, fallback) {
-    try {
-      return game?.settings?.get("shadowrun2e", key) ?? fallback;
-    } catch (err) {
-      return fallback;
-    }
-  }
-
   _isCreationBudgetActive(actor) {
-    if (!actor) return false;
-    if (!sr2HasCreationLimits(actor.system)) return false;
-
-    const startingNuyen = Number(actor.system?.creation?.startingNuyen) || 0;
-    if (startingNuyen <= 0) return false;
-    return true;
-  }
-
-  _getCreationBudgetRemaining(actor) {
-    const contactLevelsEnabled = Boolean(this._getSystemSetting("contactLevels", false));
-    const disableBuddies =
-      contactLevelsEnabled || Boolean(this._getSystemSetting("disableBuddies", false));
-    const budgetOptions = { disableBuddies };
-
-    if (contactLevelsEnabled && actor?.type === "character") {
-      const charisma = Number(actor.system?.attributes?.charisma?.value) || 0;
-      const linkedContacts =
-        game?.actors?.filter(
-          (a) => a.type === "contact" && a.system?.details?.leaderId === actor.id,
-        ) ?? [];
-
-      budgetOptions.contactLevelsSummary = sr2ComputeContactLevelSummary(
-        linkedContacts.map((a) => ({
-          id: a.id,
-          sort: Number(a.sort) || 0,
-          contactLevel: a.system?.details?.contactLevel,
-        })),
-        charisma,
-      );
-    }
-
-    const breakdown = sr2ComputeCreationNuyenBudgetBreakdown(
-      actor.system,
-      actor.items,
-      budgetOptions,
-    );
-    return Number(breakdown?.remainingNuyen) || 0;
+    return sr2UsesCreationFunds(actor);
   }
 
   _getPurchaseFunds(actor) {
-    if (this._supportsNuyenPurchases() && this._isCreationBudgetActive(actor)) {
-      return { mode: "creation", value: this._getCreationBudgetRemaining(actor) };
-    }
-
-    return { mode: "nuyen", value: this._getActorNuyen(actor) };
+    return sr2PurchaseFunds(actor, this._supportsNuyenPurchases());
   }
 
   _parseNuyenCost(rawCost) {

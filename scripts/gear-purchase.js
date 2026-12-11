@@ -1,3 +1,4 @@
+import { sr2Buyer, sr2Purchase, sr2PurchaseFunds } from "./actor/purchases.js";
 import { sr2InferFocusBondCostForGearItem } from "./sr2-rules.js";
 
 export class SR2GearPurchaseApp extends Application {
@@ -35,7 +36,8 @@ export class SR2GearPurchaseApp extends Application {
     await this._ensureLoaded();
 
     const buyer = this._getBuyerActor();
-    const buyerNuyen = this._getActorNuyen(buyer);
+    const funds = sr2PurchaseFunds(buyer);
+    const buyerNuyen = funds.value;
     const totalCost = this._getSelectedTotal();
     const remainingNuyen = buyerNuyen - totalCost;
     const overBudget = totalCost > buyerNuyen;
@@ -47,6 +49,7 @@ export class SR2GearPurchaseApp extends Application {
       archetypeLabel: this._getArchetypeLabel(),
       buyerName: buyer?.name || "",
       buyerNuyen,
+      fundsLabel: funds.mode === "creation" ? "Creation budget" : "Available cash",
       buyerNuyenDisplay: this._formatNuyen(buyerNuyen),
       totalCost,
       totalCostDisplay: this._formatNuyen(totalCost),
@@ -245,10 +248,6 @@ export class SR2GearPurchaseApp extends Application {
   async _onPurchase(event) {
     event.preventDefault();
 
-    const buyer = this._getBuyerActor();
-    if (!buyer) return;
-
-    const buyerNuyen = this._getActorNuyen(buyer);
     const selectedRows = this.rows.filter(
       (r) => r.selected && r.canBuy && r.unitCostValue !== null && r.catalogItem,
     );
@@ -259,37 +258,27 @@ export class SR2GearPurchaseApp extends Application {
     }
 
     const totalCost = selectedRows.reduce((sum, r) => sum + r.unitCostValue * r.quantity, 0);
-    if (totalCost > buyerNuyen) {
-      ui.notifications.warn("Not enough nuyen for that purchase.");
-      return;
-    }
-
+    if (this._purchasing) return;
+    const items = selectedRows.map((row) => this._buildEmbeddedItemData(row));
+    this._purchasing = true;
+    let mode;
     try {
-      await buyer.update({ "system.resources.nuyen": buyerNuyen - totalCost });
-    } catch (error) {
-      console.error("SR2E | Failed to deduct nuyen:", error);
-      ui.notifications.error("Failed to deduct nuyen for purchase.");
-      return;
+      mode = await sr2Purchase({
+        recipient: this.actor,
+        total: totalCost,
+        quantity: items.length,
+        create: (funding) => {
+          if (funding)
+            for (const item of items) item.flags = { shadowrun2e: { creationPurchase: funding } };
+          return this.actor.createEmbeddedDocuments("Item", items, { sr2SkipBudget: true });
+        },
+      });
+    } finally {
+      this._purchasing = false;
     }
-
-    const itemsToCreate = selectedRows.map((r) => this._buildEmbeddedItemData(r));
-
-    try {
-      await this.actor.createEmbeddedDocuments("Item", itemsToCreate, { sr2SkipBudget: true });
-    } catch (error) {
-      console.error("SR2E | Failed to create purchased items:", error);
-      ui.notifications.error("Failed to add purchased gear to follower.");
-      try {
-        const currentNuyen = this._getActorNuyen(buyer);
-        await buyer.update({ "system.resources.nuyen": currentNuyen + totalCost });
-      } catch (refundError) {
-        console.error("SR2E | Failed to refund nuyen after purchase failure:", refundError);
-      }
-      return;
-    }
-
+    if (!mode) return;
     ui.notifications.info(
-      `Purchased ${itemsToCreate.length} item(s) for ¥${this._formatNuyen(totalCost)}.`,
+      `Purchased ${items.length} item(s) for ¥${this._formatNuyen(totalCost)} from ${mode === "creation" ? "the creation budget" : "cash"}.`,
     );
     await this.close();
   }
@@ -450,12 +439,16 @@ export class SR2GearPurchaseApp extends Application {
     if (!html) return;
 
     const buyer = this._getBuyerActor();
-    const buyerNuyen = this._getActorNuyen(buyer);
+    const funds = sr2PurchaseFunds(buyer);
+    const buyerNuyen = funds.value;
     const total = this._getSelectedTotal();
     const remaining = buyerNuyen - total;
     const overBudget = total > buyerNuyen;
     const buyDisabled = total <= 0 || overBudget;
 
+    html
+      .find('[data-role="funds-label"]')
+      .text(funds.mode === "creation" ? "Creation budget" : "Available cash");
     html.find('[data-role="buyer-nuyen"]').text(this._formatNuyen(buyerNuyen));
     html.find('[data-role="total-cost"]').text(this._formatNuyen(total));
     html.find('[data-role="remaining-nuyen"]').text(this._formatNuyen(Math.max(0, remaining)));
@@ -471,15 +464,7 @@ export class SR2GearPurchaseApp extends Application {
   }
 
   _getBuyerActor() {
-    const leaderId = this.actor?.system?.details?.leaderId;
-    const leader = leaderId && game?.actors ? game.actors.get(leaderId) : null;
-    return leader || this.actor;
-  }
-
-  _getActorNuyen(actor) {
-    const nuyen = actor?.system?.resources?.nuyen;
-    const value = Number(nuyen);
-    return Number.isFinite(value) ? value : 0;
+    return sr2Buyer(this.actor);
   }
 
   _parseNuyenCost(rawCost) {
