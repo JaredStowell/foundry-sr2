@@ -934,6 +934,12 @@
 
     {{!-- Magic Tab --}}
     <div class="tab magic" data-group="primary" data-tab="magic">
+      {{#if (eq system.attributes.magic.value 0)}}
+        <p class="power-point-warning" role="status">
+          Magic is zero. Spellcasting, magic pools and adept bonuses are unavailable.
+          Check the saved Magic rating on Main and any Essence loss with the GM.
+        </p>
+      {{/if}}
 	      {{#if system.magic.awakened}}
 	      {{#unless system.magic.physicalAdept}}
 	        {{#if (eq system.magic.tradition "shamanic")}}

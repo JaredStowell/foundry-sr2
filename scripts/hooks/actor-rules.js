@@ -194,8 +194,24 @@ export function registerActorRuleHooks({ syncFreeLanguageSkills } = {}) {
     const setProperty = globalThis.foundry?.utils?.setProperty;
     if (typeof getProperty !== "function" || typeof setProperty !== "function") return;
 
-    const awakened = getProperty(changes, "system.magic.awakened");
-    const physicalAdept = getProperty(changes, "system.magic.physicalAdept");
+    const changed = (path) =>
+      Object.hasOwn(changes, path) ? changes[path] : getProperty(changes, path);
+    const awakened = changed("system.magic.awakened");
+    const physicalAdept = changed("system.magic.physicalAdept");
+
+    // A manual new character can choose a path without using priorities.
+    // Only supply starting Magic at that transition, never on a normal save.
+    if (
+      (awakened === true || physicalAdept === true) &&
+      !actor.system?.magic?.awakened &&
+      !actor.system?.magic?.physicalAdept &&
+      !actor.system?.creation?.resourcesFinalized &&
+      changed("system.attributes.magic.value") === undefined
+    ) {
+      const previous =
+        actor._source?.system?.attributes?.magic?.value ?? actor.system?.attributes?.magic?.value;
+      setProperty(changes, "system.attributes.magic.value", Number(previous) || 6);
+    }
 
     if (physicalAdept === true && awakened !== true) {
       setProperty(changes, "system.magic.awakened", true);

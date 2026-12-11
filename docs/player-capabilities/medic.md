@@ -12,7 +12,7 @@ This is a **tabletop character role**. Use Biotech, relevant knowledge, a medkit
 | Use Biotech on eligible Physical damage during the first game hour, before magical healing. Apply damage level, natural Body, circumstances, equipment and magician modifiers. | **Manual** — Roll the Biotech skill at the table’s TN. There is no patient-linked form, eligibility check or treatment timer. |
 | Apply at most one stage of first-aid improvement to a non-Deadly wound. Use the special stabilization procedure for Deadly damage. | **Manual** — Divide the game’s treatment time by successes and update the patient once. Track interrupted attempts, stabilization, overflow and medical contacts. |
 | Coordinate Treat within one hour or Heal at any time. Check for prior healing, sustain to permanence and apply the correct effect and wound-based Drain. | **Bug** — The [spell procedure](magic.md#sorcery) cannot calculate the variable Heal and Treat codes correctly. Check target Essence, wound level and caster Drain, **B15**. |
-| Track Stun rest, staged Physical recovery, clinic fees, permanent effects, and Magic loss checks for awakened patients. | **Manual** — Use the rule tables and record time, payment, progression and lost ratings. Verify any reduction to zero after reopening, **B19**. |
+| Track Stun rest, staged Physical recovery, clinic fees, permanent effects, and Magic loss checks for awakened patients. | **Manual** — Use the rule tables and record time, payment, progression and lost ratings. An explicit zero stays at zero on reopening. Record any individual powers lost with the GM. |
 
 ## Table check
 

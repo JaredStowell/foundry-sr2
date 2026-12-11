@@ -1926,6 +1926,10 @@ export class SR2ActorSheet extends ActorSheet {
   async _onAttributeRoll(event) {
     event.preventDefault();
     const attributeName = event.currentTarget.dataset.attribute;
+    if (attributeName === "magic" && !(Number(this.actor.system.attributes.magic?.value) > 0)) {
+      ui.notifications.warn("This character has no Magic rating.");
+      return;
+    }
     const attributeValue = Number(this.actor.system.attributes[attributeName]?.value) || 1;
 
     // Use modified attribute value if available (includes cyberware bonuses)
@@ -2579,7 +2583,7 @@ export class SR2ActorSheet extends ActorSheet {
       const sorcerySkill = this._getHighestSorcerySkill();
 
       // SR2 spellcasting: Spell Success Test uses Force dice; Magic Pool and foci add dice separately.
-      if (magicRating <= 0) {
+      if (magicRating <= 0 || !(Number(this.actor.system.attributes.magic.value) > 0)) {
         ui.notifications.error("This character has no Magic rating.");
         return;
       }

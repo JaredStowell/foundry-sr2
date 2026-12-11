@@ -53,6 +53,7 @@ export class SR2Actor extends Actor {
 
     // Derived Essence (current = base max - installed cyberware Essence cost)
     this._calculateEssence(systemData);
+    this._prepareMagicRating(systemData);
 
     // Cache augmentation modifiers for this prepare cycle (used by sheets and derived calcs)
     const modifiers = this._calculateAugmentationModifiers();
@@ -89,6 +90,16 @@ export class SR2Actor extends Actor {
 
     attrs.essence.value =
       Math.round((Math.max(0, baseEssence - totalEssenceLoss) + Number.EPSILON) * 100) / 100;
+  }
+
+  _prepareMagicRating({ attributes, magic }) {
+    if (!attributes?.magic) return;
+    const magical = magic?.awakened || magic?.physicalAdept;
+    const cap = magical ? Math.max(0, Math.floor(Number(attributes.essence?.value) || 0)) : 0;
+    // Initialization belongs to the creation and legacy import paths. Zero
+    // is a saved rating, including when a runner has lost their last point.
+    const rating = Number(attributes.magic.value ?? cap);
+    attributes.magic.value = Math.max(0, Math.min(Number.isFinite(rating) ? rating : 0, cap));
   }
 
   _calculateKarmaPool(systemData) {
@@ -133,26 +144,6 @@ export class SR2Actor extends Actor {
     // Update the reaction attribute with modifiers
     attrs.reaction.value = modifiedAttrs.reaction;
 
-    // Magic is capped by Essence (rounded down) for awakened/adepts; 0 otherwise
-    const isMagical = Boolean(systemData.magic?.awakened || systemData.magic?.physicalAdept);
-    if (attrs.magic) {
-      if (isMagical) {
-        const essence = Number(attrs.essence?.value);
-        const maxMagic = Number.isFinite(essence) ? Math.floor(Math.max(0, essence)) : 0;
-
-        let magicValue = Number(attrs.magic.value);
-        if (!Number.isFinite(magicValue)) magicValue = maxMagic;
-
-        // Default to max Magic if not initialized (so awakened actors start with a Magic rating).
-        if (magicValue <= 0 && maxMagic > 0) magicValue = maxMagic;
-
-        // Clamp current Magic to Essence-derived maximum.
-        attrs.magic.value = Math.max(0, Math.min(magicValue, maxMagic));
-      } else {
-        attrs.magic.value = 0;
-      }
-    }
-
     // Combat Pool = (Modified Quickness + Modified Intelligence + Modified Willpower) / 2 + Combat Pool bonuses,
     // reduced by heavy-armor encumbrance (SR2 core, p. 84).
     const baseCombatPool =
@@ -162,7 +153,8 @@ export class SR2Actor extends Actor {
     const armorCombatPoolPenalty = this._getHeavyArmorCombatPoolPenalty(modifiedAttrs.quickness);
     systemData.pools.combat.max = Math.max(0, baseCombatPool - armorCombatPoolPenalty);
 
-    const isSpellcaster = systemData.magic.awakened && !systemData.magic.physicalAdept;
+    const isSpellcaster =
+      systemData.magic.awakened && !systemData.magic.physicalAdept && attrs.magic?.value > 0;
     const powerFocusBonus = isSpellcaster ? this._getPowerFocusBonus() : 0;
     this._sr2PowerFocusBonus = powerFocusBonus;
 
@@ -359,7 +351,8 @@ export class SR2Actor extends Actor {
     const augmentations = this.items.filter(
       (i) =>
         ((i.type === "cyberware" || i.type === "bioware") && i.system.installed) ||
-        i.type === "adeptpower",
+        (i.type === "adeptpower" &&
+          !(this.system.magic?.physicalAdept && this.system.attributes?.magic?.value === 0)),
     );
 
     // Parse modifiers from each augmentation

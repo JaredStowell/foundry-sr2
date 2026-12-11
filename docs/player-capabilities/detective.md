@@ -18,4 +18,4 @@ Build around observation, interviews, a network of informants and the ability to
 
 With default extras and no house-rule upgrades, six contacts cost ¥20,000 beyond the two free contacts. Ask one for information using the appropriate Etiquette. Two perception successes can confirm a clue and suggest its kind, while four identify it. Record who supplied each fact and when a promised callback is due.
 
-[Perception](../../RULES.md#perception) · [Legwork](../../RULES.md#legwork-using-contacts) · [Skill calculations](../../scripts/rules/skill-procedures.js) · [Connection controls](../../templates/actor/character-sheet.html#L1150-L1294)
+[Perception](../../RULES.md#perception) · [Legwork](../../RULES.md#legwork-using-contacts) · [Skill calculations](../../scripts/rules/skill-procedures.js) · [Connection controls](../../templates/actor/character-sheet.html#L1156-L1300)

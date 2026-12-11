@@ -13,7 +13,7 @@ Start with your path. The sheet’s Awakened and Physical Adept switches cannot 
 | [Shamanic Adept](shamanic-adept.md) | Totem purposes only | Totem domains only | Yes | Yes |
 | [Physical Adept](physical-adept.md) | No | No | With the 2-point power | No |
 
-Shamanic adepts retain defensive use of both skills and forgo the usual totem bonus dice. Physical adepts may use Sorcery for astral combat when perceiving. **Check Magic after injury or Essence loss.** On an established awakened character the system can turn an explicit zero back into full Magic, **B19**. Record losses separately and check dependent powers before rolling.
+Shamanic adepts retain defensive use of both skills and forgo the usual totem bonus dice. Physical adepts may use Sorcery for astral combat when perceiving. **Check Magic after injury or Essence loss.** An explicit zero survives reopening. The Magic tab warns when the rating reaches zero. A power focus cannot restart casting. For an older sheet, check the intended rating against the original record. Track which powers are lost with the GM.
 
 ## Foci
 
@@ -77,4 +77,4 @@ Roll **Conjuring against spirit Force** with eligible spirit focus and applicabl
 
 **Partial** — the character sheet calculates a pool for nonphysical awakened characters and Spirit actors have form-sensitive initiative. Projection, assensing, astral action order, timers, combat and return are manual.
 
-[Rules for magic](../../RULES.md#magic) · [Focus rules](../../RULES.md#foci) · [Gear fields](../../templates/item/item-sheet.html#L58-L105) · [Bond costs](../../scripts/sr2-rules.js#L522-L600) · [Casting](../../scripts/actor/actor-sheet.js#L2566-L2849) · [Conjuring](../../scripts/actor/actor-sheet.js#L1850-L1924) · [Spirit sheet](../../scripts/actor/spirit-sheet.js)
+[Rules for magic](../../RULES.md#magic) · [Focus rules](../../RULES.md#foci) · [Gear fields](../../templates/item/item-sheet.html#L58-L105) · [Bond costs](../../scripts/sr2-rules.js#L522-L600) · [Casting](../../scripts/actor/actor-sheet.js#L2570-L2853) · [Conjuring](../../scripts/actor/actor-sheet.js#L1850-L1924) · [Spirit sheet](../../scripts/actor/spirit-sheet.js)

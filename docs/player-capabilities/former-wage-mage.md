@@ -18,4 +18,4 @@ Build a [Hermetic Mage](mage.md) with a corporate background, strong magical the
 
 Try to study a Force 4 spell with only a rating 3 library. Arrange access to an adequate one before rolling. Two successes on the learning test take two days and cost four Karma. On failure, spend four days and no Karma. Confirm the formula does not silently appear as learned on failure.
 
-[Study rules](../../RULES.md#learning-a-new-spell) · [Library rules](../../RULES.md#hermetic-libraries-mage) · [Spell data](../../data/spells.json) · [Spell handling](../../scripts/actor/actor-sheet.js#L2566-L2849)
+[Study rules](../../RULES.md#learning-a-new-spell) · [Library rules](../../RULES.md#hermetic-libraries-mage) · [Spell data](../../data/spells.json) · [Spell handling](../../scripts/actor/actor-sheet.js#L2570-L2853)

@@ -326,6 +326,7 @@ describe("registerActorRuleHooks", () => {
 
     magicGuardHook(actor, changes, {}, "U1");
     expect(foundry.utils.getProperty(changes, "system.magic.awakened")).toBe(true);
+    expect(foundry.utils.getProperty(changes, "system.attributes.magic.value")).toBe(6);
 
     const changesTwo = {
       system: {
@@ -336,6 +337,23 @@ describe("registerActorRuleHooks", () => {
     };
     magicGuardHook(actor, changesTwo, {}, "U1");
     expect(foundry.utils.getProperty(changesTwo, "system.magic.physicalAdept")).toBe(false);
+  });
+
+  it("does not reinitialize Magic on later changes or overwrite an explicit rating", () => {
+    registerActorRuleHooks();
+    const guard = Hooks.__get("preUpdateActor")[1];
+    const actor = makeActor();
+    const explicit = { "system.magic.awakened": true, "system.attributes.magic.value": 0 };
+    guard(actor, explicit, {}, "U1");
+    expect(explicit).toEqual({ "system.magic.awakened": true, "system.attributes.magic.value": 0 });
+    const awaken = { system: { magic: { awakened: true } } };
+    actor.system.magic.awakened = true;
+    guard(actor, awaken, {}, "U1");
+    expect(awaken.system.attributes).toBeUndefined();
+    actor.system.magic.awakened = false;
+    actor.system.creation = { resourcesFinalized: true };
+    guard(actor, awaken, {}, "U1");
+    expect(awaken.system.attributes).toBeUndefined();
   });
 
   it("calls free-language sync only on relevant actor changes", async () => {

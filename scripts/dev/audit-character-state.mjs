@@ -465,6 +465,29 @@ async function checkLegacyDefaults() {
     cost(runner([], old).system),
     cost(old),
   );
+  const mage = runner(
+    [
+      item("gear", "Power Focus 2", { equipped: true }),
+      item("skill", "Sorcery", { baseSkill: "Sorcery", baseRating: 5 }),
+    ],
+    {
+      magic: { awakened: true },
+      attributes: { magic: { value: 1 } },
+      creation: { resourcesFinalized: true },
+    },
+  );
+  const path = "system.attributes.magic.value";
+  await mage.sheet._updateObject(event({ name: path }), { [path]: 0 });
+  const reopened = await renderSheet(mage.sheet);
+  compare(
+    "B19 zero Magic after saving, preparing and reopening with a power focus",
+    [
+      Number(reopened.find('[name="system.attributes.magic.value"]').val()),
+      mage.system.attributes.magic.effective,
+      mage.system.pools.spell.max,
+    ],
+    [0, 0, 0],
+  );
 }
 
 async function checkAssets() {

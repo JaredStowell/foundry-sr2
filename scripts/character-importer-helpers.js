@@ -345,6 +345,10 @@ export function sr2BuildImportedActorData(data) {
   }
 
   const magic = mapImportedMagicFlags(data);
+  const hasMagicInput = Object.keys(data?.attributes ?? {}).some(
+    (key) => normalizeAttributeKey(key) === "magic",
+  );
+  if (magic.awakened && !hasMagicInput && !attributes.magic.value) attributes.magic.value = 6;
   const initiativeBase = Number(attributes.reaction?.value) || 1;
   const earnedKarma = Math.max(0, Math.floor(Number(data?.karma) || 0));
   const karmaPoolBase = Math.max(0, Math.floor(Number(data?.karmaPool) || 0));

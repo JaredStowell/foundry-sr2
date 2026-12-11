@@ -182,6 +182,15 @@ describe("character importer helpers", () => {
     ui.notifications.info.mockClear();
   });
 
+  it("keeps a zero Magic rating distinct from an omitted import field", async () => {
+    const { sr2BuildImportedActorData } = await loadImporterHelpers();
+    const data = createImportFixture();
+    delete data.attributes.Magic;
+    expect(sr2BuildImportedActorData(data).system.attributes.magic.value).toBe(6);
+    data.attributes.magic = 0;
+    expect(sr2BuildImportedActorData(data).system.attributes.magic.value).toBe(0);
+  });
+
   it("builds actor data from imported stats, traits, and priorities", async () => {
     const { sr2BuildImportedActorData } = await loadImporterHelpers();
     const actorData = sr2BuildImportedActorData(createImportFixture());

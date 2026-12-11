@@ -18,4 +18,4 @@ Use the [Hermetic Mage](mage.md) path, street contacts and portable resources. T
 
 Sustain one ordinary spell while attempting a test with base TN 4. Expect TN 6 before other modifiers. If a properly bonded lock takes over, the personal +2 should disappear while the lock still counts toward the active-focus limit. Verify both the recipient and the sustaining source.
 
-[Street Mage example](../../RULES.md#street-mage) · [Rituals](../../RULES.md#ritual-sorcery) · [Catalog coverage](../../data/archetypes.json) · [Sustain controls](../../scripts/actor/actor-sheet.js#L2501-L2565)
+[Street Mage example](../../RULES.md#street-mage) · [Rituals](../../RULES.md#ritual-sorcery) · [Catalog coverage](../../data/archetypes.json) · [Sustain controls](../../scripts/actor/actor-sheet.js#L2505-L2569)

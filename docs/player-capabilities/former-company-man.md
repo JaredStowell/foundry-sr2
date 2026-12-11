@@ -18,4 +18,4 @@ Play a former corporate operative with professional contacts, Corporate Etiquett
 
 Install the example’s physical augmentations, then make a Corporate Etiquette test and an ordinary Car test. Verify physical Reaction changes only once and neither test receives Hacking or Control. If the runner later buys a deck, re-evaluate Matrix Reaction separately without physical reflex bonuses.
 
-[Former Company Man example](../../RULES.md#former-company-man) · [Catalog](../../data/archetypes.json) · [Actor calculations](../../scripts/actor/actor.js#L113-L225) · [Skill dialogs](../../scripts/actor/actor-sheet.js#L1716-L1780)
+[Former Company Man example](../../RULES.md#former-company-man) · [Catalog](../../data/archetypes.json) · [Actor calculations](../../scripts/actor/actor.js#L124-L209) · [Skill dialogs](../../scripts/actor/actor-sheet.js#L1716-L1780)

@@ -15,7 +15,7 @@ The original review used [main at 1337fba](https://github.com/JaredStowell/found
 | B12–B13 | Refresh follows the acting combatant even when the turn index stays fixed. Delayed interventions skip an extra refresh. | Resolve injury, tie order, delay eligibility and full delay lifecycle. |
 | B14–B16 | Focus carryover between casts, variable healing Drain and path restrictions still require supervision. | See [magic procedures](player-capabilities/magic.md). |
 | B17–B18 | Same-client rolls serialize spending. A failed roll returns unchanged tracked balances. Successful rolls with no hits still consume dice. | Concurrent edits by separate clients need a live test. Conflicting balances require manual review. |
-| B19 | A saved zero Magic rating can still be treated as uninitialized. | Verify Magic after injury, including when a focus is equipped. |
+| B19 | A saved zero stays zero. A power focus cannot restore it. Magic and Astral pools, casting and physical adept bonuses reflect the loss. | Check older characters that previously relied on an implicit starting value. Resolve individual lost powers and injury checks with the GM. |
 
 ### Current verification
 

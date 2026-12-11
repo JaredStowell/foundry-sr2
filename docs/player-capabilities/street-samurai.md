@@ -18,4 +18,4 @@ Build a physically augmented combat specialist. Use the [core example](../../RUL
 
 The sample’s modified Quickness 5 and Intelligence 5 give Reaction 5 before the direct +4 bonus. Expect Reaction 9, initiative 3d6 + 9 and Combat Pool 7 with Willpower 5, before armor penalties. With five skill dice, spend five Combat dice and leave two for defense. At initiative 24, check phases 24, 14 and 4.
 
-[Combat](../../RULES.md#combat) · [Attribute math](../../scripts/actor/actor.js#L113-L181) · [Item and skill selection](../../scripts/actor/actor-sheet-helpers.js#L233-L359) · [Resolution](../../scripts/rules/combat-resolution.js)
+[Combat](../../RULES.md#combat) · [Attribute math](../../scripts/actor/actor.js#L124-L173) · [Item and skill selection](../../scripts/actor/actor-sheet-helpers.js#L233-L359) · [Resolution](../../scripts/rules/combat-resolution.js)

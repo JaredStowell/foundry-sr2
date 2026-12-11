@@ -633,6 +633,25 @@ describe("SR2ActorSheet action flows", () => {
     );
   });
 
+  it("prevents a stale focus or default attribute die from rolling against zero Magic", async () => {
+    const Sheet = await loadSheetClass();
+    const sheet = Object.create(Sheet.prototype);
+    sheet.actor = {
+      system: { attributes: { magic: { value: 0, effective: 2 } } },
+      items: createItemCollection([{ id: "spell", type: "spell", system: { force: 4 } }]),
+    };
+    sheet._getHighestSorcerySkill = () => 5;
+    sheet._showTargetNumberDialog = vi.fn();
+    await sheet._onSpellCast(buildEvent({ itemId: "spell" }));
+    await sheet._onAttributeRoll({
+      preventDefault: vi.fn(),
+      currentTarget: { dataset: { attribute: "magic" } },
+    });
+    expect(sheet._showTargetNumberDialog).not.toHaveBeenCalled();
+    expect(ui.notifications.error).toHaveBeenCalledWith("This character has no Magic rating.");
+    expect(ui.notifications.warn).toHaveBeenCalledWith("This character has no Magic rating.");
+  });
+
   it("adds matching specific and category focus dice to spellcasting and passes remaining dice to drain", async () => {
     const SR2ActorSheet = await loadSheetClass();
 

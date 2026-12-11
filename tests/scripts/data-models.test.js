@@ -98,6 +98,19 @@ describe("SR2 TypeDataModel registration maps", () => {
     },
   );
 
+  it("supplies initial Magic only for missing full records and preserves numeric legacy values", async () => {
+    const { SR2_ACTOR_DATA_MODELS: models } = await import("../../scripts/data-models.js");
+    const Model = models.character;
+    const missing = { magic: { awakened: true } };
+    expect(Model.migrateData(structuredClone(missing)).attributes.magic.value).toBe(6);
+    expect(Model.migrateData(structuredClone(missing), { partial: true })).toEqual(missing);
+    for (const rating of [0, 2, "3", { value: 0 }]) {
+      const data = Model.migrateData({ ...missing, attributes: { magic: rating } });
+      expect(data.attributes.magic.value).toBe(Number(rating.value ?? rating));
+      expect(Model.migrateData(structuredClone(data))).toEqual(data);
+    }
+  });
+
   it("recovers absent legacy skill fields without replacing explicit zeroes or editing partial updates", async () => {
     const {
       SR2_ITEM_DATA_MODELS: { skill },

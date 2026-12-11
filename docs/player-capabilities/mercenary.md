@@ -18,4 +18,4 @@ Use physical combat, Stealth, Military Theory and vehicle-related skills togethe
 
 With Combat Pool 5 and Gunnery 4, an eligible offensive test can use at most four Combat dice. Reserve the fifth. On the next vehicle test verify that the same skill and a vehicle record do not unlock a rigger’s Control Pool.
 
-[Mercenary example](../../RULES.md#mercenary) · [Pool rules](../../RULES.md#dice-pools-details) · [Position rules](../../RULES.md#vehicle-combat-turn-chasespursuit) · [Character actions](../../scripts/actor/actor-sheet.js#L2855-L3319)
+[Mercenary example](../../RULES.md#mercenary) · [Pool rules](../../RULES.md#dice-pools-details) · [Position rules](../../RULES.md#vehicle-combat-turn-chasespursuit) · [Character actions](../../scripts/actor/actor-sheet.js#L2859-L3323)

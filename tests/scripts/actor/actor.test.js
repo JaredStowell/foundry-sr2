@@ -397,6 +397,41 @@ describe("SR2Actor derived augmentation handling", () => {
     expect(actor.system.pools.spell.max).toBe(7);
   });
 
+  it("preserves lost Magic through preparation with no pool or power focus rebound", async () => {
+    const SR2Actor = await loadActorClass();
+    const actor = createCharacterActor(SR2Actor, {
+      items: [
+        { type: "gear", name: "Power Focus 2", system: { equipped: true } },
+        { type: "skill", system: { baseSkill: "Sorcery", baseRating: 5 } },
+        { type: "adeptpower", system: { mods: "+1QCK" } },
+      ],
+      system: {
+        creation: { resourcesFinalized: true },
+        magic: { awakened: true },
+        attributes: { magic: { value: 1 } },
+      },
+    });
+    actor.prepareDerivedData();
+    expect(actor.system.attributes.magic.effective).toBe(3);
+    actor.system.attributes.magic.value = 0;
+    actor.system.pools.spell.current = 4;
+    actor.prepareDerivedData();
+    actor.prepareDerivedData();
+    expect(actor.system.attributes.magic).toMatchObject({
+      value: 0,
+      powerFocusBonus: 0,
+      effective: 0,
+    });
+    expect(actor.system.pools.spell).toEqual({ current: 0, max: 0 });
+    expect(actor.system.pools.astral.max).toBe(0);
+    actor.system.magic.physicalAdept = true;
+    actor.prepareDerivedData();
+    expect(actor._sr2AugmentationModifiers.QCK).toBe(0);
+    actor.system.attributes.magic.value = 1;
+    actor.prepareDerivedData();
+    expect(actor._sr2AugmentationModifiers.QCK).toBe(1);
+  });
+
   it("applies enabled spell-lock augmentation modifiers during derived initiative prep", async () => {
     const SR2Actor = await loadActorClass();
     const actor = createCharacterActor(SR2Actor, {

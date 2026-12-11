@@ -378,6 +378,16 @@ class SR2CharacterDataModel extends SR2TemplateBackedDataModel {
     // A delta omits most fields by design. Only infer missing fields on full
     // records, while we can still distinguish absent values from defaults.
     if (!options.partial) {
+      if (source.magic?.awakened || source.magic?.physicalAdept) {
+        source.attributes ??= {};
+        const rating = source.attributes.magic;
+        if (rating == null) source.attributes.magic = { value: 6 };
+        else if (typeof rating === "object") {
+          if (!Object.hasOwn(rating, "value")) rating.value = 6;
+        } else if (Number.isFinite(Number(rating))) {
+          source.attributes.magic = { value: Number(rating) };
+        }
+      }
       const pool = source.pools?.karma;
       if (pool && !Object.hasOwn(pool, "base") && Number(pool.total) > 0) {
         const base =
