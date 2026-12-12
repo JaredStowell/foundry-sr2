@@ -5,7 +5,6 @@ import {
   sr2ComputeContactLevelSummary,
   sr2ComputeForcePointsSpent,
   sr2ComputeSkillPointsSpent,
-  sr2ComputeSkillRatingsFromAllocated,
   sr2Clamp,
   sr2ComputeStartingKarmaPool,
   sr2FormatSignedModifier,
@@ -17,7 +16,6 @@ import {
   sr2InferFocusBondCostForGearItem,
   sr2NormalizeContactLevel,
   sr2ReadSkillRatings,
-  sr2SkillAllocationPatch,
   sr2SkillInferAllocatedRating,
 } from "../sr2-rules.js";
 import { sr2CreateOwnedItem, sr2DeleteOwnedItem, sr2IsOwnItemDrop } from "./inventory.js";
@@ -28,6 +26,7 @@ import { sr2AuditIssue } from "../audit/history.js";
 import { SR2AuditLog } from "../audit/viewer.js";
 import { sr2ActorPools, sr2CanUserUpdateActor, SR2_ALL_POOL_KEYS } from "../pools.js";
 import { sr2QueueActorEdit, sr2SaveSheetFields, sr2WriteValues } from "./document-writes.js";
+import { sr2SaveSkill } from "./skill-edits.js";
 import { sr2FundedItems } from "./purchases.js";
 import { sr2FocusPools, sr2FocusRefreshPatch } from "./focus-pools.js";
 import { sr2BindRollPools, sr2RollPoolLimit, sr2RollWithPools } from "./roll-pools.js";
@@ -554,45 +553,31 @@ export class SR2ActorSheet extends ActorSheet {
    * Prepare skills data for the template
    */
   async _prepareSkillsData(context) {
-    // Load the skills data from the JSON file
+    let catalog = {};
     try {
-      const skillsData = await loadSkillsData();
-      const availableSkills = foundry.utils.deepClone(skillsData);
-      const hasMagic = (Number(this.actor.system?.attributes?.magic?.value) || 0) > 0;
-
-      // Only characters with a Magic rating may take Sorcery/Conjuring (SR2 core).
-      for (const key of ["Sorcery", "Conjuring"]) {
-        if (!availableSkills[key]) continue;
-        availableSkills[key].disabled = !hasMagic;
-      }
-
-      context.availableSkills = availableSkills;
-
-      // Add concentration data for each skill
-      context.skills.forEach((skill) => {
-        if (skill.system.baseSkill && skillsData[skill.system.baseSkill]) {
-          skill.availableConcentrations = skillsData[skill.system.baseSkill].Concentrations || [];
-        } else {
-          skill.availableConcentrations = [];
-        }
-
-        // Ensure all skill system properties exist with defaults
-        if (!skill.system.baseSkill) skill.system.baseSkill = "";
-        if (!skill.system.concentration) skill.system.concentration = "";
-        if (!skill.system.specialization) skill.system.specialization = "";
-        if (typeof skill.system.isFree !== "boolean") skill.system.isFree = false;
-
-        // Ensure allocated rating exists in the template context and compute SR2 conc/spec math for display
-        const computed = sr2ReadSkillRatings(skill.system);
-        skill.reviewRating = computed.needsReview;
-        skill.system.allocatedRating = computed.allocatedRating;
-        skill.system.baseRating = computed.baseRating;
-        skill.system.concentrationRating = computed.concentrationRating;
-        skill.system.specializationRating = computed.specializationRating;
-      });
+      catalog = await loadSkillsData();
     } catch (error) {
-      console.error("SR2E | Failed to load skills data:", error);
-      context.availableSkills = {};
+      console.warn("SR2E | Skill choices unavailable. Keeping saved skill names.", error);
+    }
+    // Share the cached choices. Only the availability of magical skills varies
+    // by character. Old or custom entries remain visible even without a catalog.
+    context.availableSkills = { ...catalog };
+    for (const key of ["Sorcery", "Conjuring"]) {
+      if (catalog[key]) context.availableSkills[key] = {
+        ...catalog[key],
+        disabled: Boolean(sr2MagicActionError(this.actor, key.toLowerCase())),
+      };
+    }
+    for (const skill of context.skills) {
+      const system = skill.system;
+      const found = Object.hasOwn(catalog, system.baseSkill) ? catalog[system.baseSkill] : null;
+      skill.customBase = Boolean(system.baseSkill && !found);
+      skill.availableConcentrations = found?.Concentrations ?? [];
+      skill.customConcentration = Boolean(system.concentration &&
+        !skill.availableConcentrations.some((entry) => entry.name === system.concentration));
+      const { needsReview, minAllocated, ...ratings } = sr2ReadSkillRatings(system);
+      skill.reviewRating = needsReview;
+      skill.system = { ...system, ...ratings };
     }
   }
 
@@ -606,9 +591,6 @@ export class SR2ActorSheet extends ActorSheet {
       log.initialActor = this.actor.uuid;
       log.render(true);
     });
-
-    // Ensure skill selects show correct values after render
-    this._refreshSkillSelects(html);
 
     // Rollable abilities
     html.find(".rollable").click(this._onRoll.bind(this));
@@ -734,20 +716,6 @@ export class SR2ActorSheet extends ActorSheet {
     html.find(".reset-all-pools").click(this._onResetAllPools.bind(this));
 
     // Skill management
-    html.find(".base-skill-select").change(this._onBaseSkillChange.bind(this));
-    html.find(".concentration-select").change(this._onConcentrationChange.bind(this));
-    html
-      .find('input[name*="specialization"]:not([name*="Rating"])')
-      .on("change", this._onSpecializationChange.bind(this));
-    html
-      .find('input[name*="allocatedRating"]')
-      .on("change", this._onSkillAllocatedRatingChange.bind(this));
-    html
-      .find('input[name*="allocatedRating"]')
-      .on("blur", this._onSkillAllocatedRatingChange.bind(this));
-    html
-      .find('input[name*="allocatedRating"]')
-      .on("input", this._onSkillAllocatedRatingInput.bind(this));
     html.find(".sr2-skill-allocated-adjust").click(this._onSkillAllocatedAdjust.bind(this));
     html.find(".skill-roll").click(this._onSkillRoll.bind(this));
 
@@ -768,9 +736,6 @@ export class SR2ActorSheet extends ActorSheet {
       html.find(".sr2-lifestyle-add").click(this._onLifestyleAdd.bind(this));
       html.find(".sr2-lifestyle-delete").click(this._onLifestyleDelete.bind(this));
     }
-
-    // Handle form submission to ensure skill data is saved
-    html.find("form").on("submit", this._onFormSubmit.bind(this));
 
     // Attribute rolls
     html.find(".attribute-roll").click(this._onAttributeRoll.bind(this));
@@ -904,286 +869,49 @@ export class SR2ActorSheet extends ActorSheet {
     ui.notifications.info(`All available dice pools reset to maximum for ${this.actor.name}`);
   }
 
-  /**
-   * Handle base skill selection change
-   */
-  async _onBaseSkillChange(event) {
-    event.preventDefault();
-    event.stopPropagation();
-    const element = event.currentTarget;
-    const skillId = element.dataset.skillId;
-    const baseSkill = element.value;
-    const item = this.actor.items.get(skillId);
-
-    if (item) {
-      // Only clear concentration and specialization if the base skill actually changed
-      const currentBaseSkill = item.system.baseSkill;
-
-      if (currentBaseSkill !== baseSkill) {
-        // Prevent duplicate base skills (Languages may have multiple entries)
-        if (baseSkill && baseSkill !== "Language") {
-          const duplicate = this.actor.items.some(
-            (i) => i.type === "skill" && i.id !== item.id && i.system?.baseSkill === baseSkill,
-          );
-          if (duplicate) {
-            ui.notifications.warn(
-              `"${baseSkill}" is already on the sheet. Each skill can only be acquired once.`,
-            );
-            element.value = currentBaseSkill || "";
-            return;
-          }
-        }
-
-        // Clear concentration and specialization when base skill changes
-        const nextSystem = {
-          ...item.system,
-          baseSkill: baseSkill,
-          concentration: "",
-          specialization: "",
-        };
-
-        const computed = sr2ComputeSkillRatingsFromAllocated(nextSystem);
-        await item.update({
-          "system.baseSkill": baseSkill,
-          "system.concentration": "",
-          "system.specialization": "",
-          "system.allocatedRating": computed.allocatedRating,
-          "system.baseRating": computed.baseRating,
-          "system.concentrationRating": computed.concentrationRating,
-          "system.specializationRating": computed.specializationRating,
-          name: baseSkill || "New Skill",
-        });
-      } else {
-        // Even if the base skill didn't change, make sure the select shows the correct value
-        element.value = baseSkill;
-      }
-    } else {
-      console.error("SR2E | Could not find skill item for base skill change:", skillId);
-    }
-  }
-
-  /**
-   * Handle concentration selection change
-   */
-  async _onConcentrationChange(event) {
-    event.preventDefault();
-    event.stopPropagation();
-    const element = event.currentTarget;
-    const skillId = element.dataset.skillId || element.closest(".skill-item").dataset.itemId;
-    const concentration = element.value;
-    const item = this.actor.items.get(skillId);
-
-    if (!item) {
-      console.error("SR2E | Could not find skill item for concentration change:", skillId);
-      return;
-    }
-
-    if (item.system.isFree) {
-      element.value = item.system.concentration || "";
-      return;
-    }
-
-    if (item.system.concentration === concentration) return;
-
-    const baseSkill = item.system.baseSkill || "";
-    if (baseSkill === "Language") {
-      element.value = "";
-      return;
-    }
-
-    const currentAllocated = sr2SkillInferAllocatedRating(item.system);
-    let nextAllocated = currentAllocated;
-
-    // Clearing concentration also clears specialization (SR2: spec implies concentration)
-    const nextSpecialization = concentration ? item.system.specialization || "" : "";
-
-    // If a concentration is selected, ensure allocated rating supports it (min 2)
-    const computedPreview = sr2ComputeSkillRatingsFromAllocated({
-      ...item.system,
-      concentration,
-      specialization: nextSpecialization,
-      allocatedRating: nextAllocated,
-    });
-
-    if (baseSkill && nextAllocated < computedPreview.minAllocated) {
-      nextAllocated = computedPreview.minAllocated;
-    }
-
-    const computed = sr2ComputeSkillRatingsFromAllocated({
-      ...item.system,
-      concentration,
-      specialization: nextSpecialization,
-      allocatedRating: nextAllocated,
-    });
-
-    await item.update({
-      "system.concentration": concentration,
-      "system.specialization": nextSpecialization,
-      "system.allocatedRating": computed.allocatedRating,
-      "system.baseRating": computed.baseRating,
-      "system.concentrationRating": computed.concentrationRating,
-      "system.specializationRating": computed.specializationRating,
-    });
-  }
-
-  /**
-   * Handle specialization text change
-   */
-  async _onSpecializationChange(event) {
-    event.preventDefault();
-    event.stopPropagation();
-    const element = event.currentTarget;
-    const skillId = element.dataset.skillId || element.closest(".skill-item").dataset.itemId;
-    const specialization = element.value;
-    const item = this.actor.items.get(skillId);
-
-    if (!item) {
-      console.error("SR2E | Could not find skill item for specialization change:", skillId);
-      return;
-    }
-
-    if (item.system.isFree) {
-      element.value = item.system.specialization || "";
-      return;
-    }
-
-    if (item.system.specialization === specialization) return;
-
-    const baseSkill = item.system.baseSkill || "";
-    if (baseSkill === "Language") {
-      element.value = "";
-      return;
-    }
-
-    if (specialization && !item.system.concentration) {
-      ui.notifications.warn("Specialization requires a Concentration.");
-      element.value = "";
-      return;
-    }
-
-    const currentAllocated = sr2SkillInferAllocatedRating(item.system);
-    let nextAllocated = currentAllocated;
-
-    const computedPreview = sr2ComputeSkillRatingsFromAllocated({
-      ...item.system,
-      specialization,
-      allocatedRating: nextAllocated,
-    });
-
-    if (baseSkill && specialization && nextAllocated < computedPreview.minAllocated) {
-      nextAllocated = computedPreview.minAllocated;
-    }
-
-    const computed = sr2ComputeSkillRatingsFromAllocated({
-      ...item.system,
-      specialization,
-      allocatedRating: nextAllocated,
-    });
-
-    await item.update({
-      "system.specialization": specialization,
-      "system.allocatedRating": computed.allocatedRating,
-      "system.baseRating": computed.baseRating,
-      "system.concentrationRating": computed.concentrationRating,
-      "system.specializationRating": computed.specializationRating,
-    });
-  }
-
-  /**
-   * Refresh skill select elements to ensure they show correct values
-   */
-  _refreshSkillSelects(html) {
-    // Ensure base skill selects show the correct selected values
-    html.find(".base-skill-select").each((i, select) => {
-      const skillId = select.dataset.skillId;
-      const skill = this.actor.items.get(skillId);
-      if (skill && skill.system.baseSkill) {
-        select.value = skill.system.baseSkill;
-      }
-    });
-
-    // Ensure concentration selects show the correct selected values
-    html.find(".concentration-select").each((i, select) => {
-      const skillId = select.dataset.skillId;
-      const skill = this.actor.items.get(skillId);
-      if (skill && skill.system.concentration) {
-        select.value = skill.system.concentration;
-      }
-    });
-  }
-
   _isCreationMode() {
     return sr2HasCreationLimits(this.actor.system);
   }
 
-  /**
-   * Handle allocated skill rating changes (SR2 skill point spending)
-   */
-  async _onSkillAllocatedRatingChange(event) {
-    event.preventDefault();
-    event.stopPropagation();
-
-    const element = event.currentTarget;
-    const skillId = element.closest(".skill-item")?.dataset?.itemId;
-    const item = skillId ? this.actor.items.get(skillId) : null;
-    if (!item) return;
-    if (item.system.isFree) {
-      element.value = sr2SkillInferAllocatedRating(item.system);
-      return;
-    }
-
-    // Blurring an unchanged field must not restore the value from an old sheet.
-    if (event.type === "blur" &&
-        !this._dirtyFields?.itemFields.get(skillId)?.has("system.allocatedRating")) return;
-    const name = `items.${skillId}.system.allocatedRating`;
-    await this._updateObject({ target: { name } }, { [name]: element.value });
+  _trackDirtyFormFields(html) {
+    sr2TrackFormEdits(html, this._dirtyFields);
+    html.find(".skill-item [name]").on("change", this._onSkillChange.bind(this));
   }
 
-  _onSkillAllocatedRatingInput(event) {
-    const element = event.currentTarget;
-    const rating = parseInt(element.value, 10);
-    if (!Number.isFinite(rating)) {
-      element.style.borderColor = "";
-      return;
+  // Submit just this field once. Letting Foundry also submit a copy of the
+  // entire form could replay an older concentration or allocation on close.
+  async _onSkillChange(event) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const input = event.currentTarget;
+    const name = input.name;
+    const saved = await this._updateObject(event, { [name]: input.value });
+    const [, id, path] = name.match(/^items\.([^.]+)\.(.+)$/) ?? [];
+    const item = id && this.actor.items.get(id);
+    if (item && saved && !this._dirtyFields.itemFields.get(id)?.has(path)) {
+      input.value = foundry.utils.getProperty(item, path) ?? "";
     }
-
-    const maxAllocated = this._isCreationMode() ? 6 : 99;
-    if (rating < 0 || rating > maxAllocated) {
-      element.style.borderColor = "#ff6b6b";
-    } else {
-      element.style.borderColor = "";
-    }
+    return saved;
   }
 
   async _onSkillAllocatedAdjust(event) {
     event.preventDefault();
     event.stopPropagation();
-
     const button = event.currentTarget;
-    const delta = parseInt(button?.dataset?.adjust, 10);
-    if (!Number.isFinite(delta) || delta === 0) return;
-
-    const row = button.closest(".skill-item");
-    const skillId = button?.dataset?.skillId || row?.dataset?.itemId;
-    if (!row || !skillId) return;
-
-    const input = row.querySelector('input[name*="allocatedRating"]');
-    if (!input) return;
-
-    const current = parseInt(input.value, 10);
-    const next = (Number.isFinite(current) ? current : 0) + delta;
-    input.value = String(next);
-
-    await this._onSkillAllocatedRatingChange({
-      preventDefault: () => {},
-      stopPropagation: () => {},
-      currentTarget: input,
+    const delta = Number(button.dataset.adjust);
+    const id = button.dataset.skillId;
+    const item = this.actor.items.get(id);
+    if (!item || item.system.isFree || ![-1, 1].includes(delta)) return false;
+    const input = button.closest(".skill-item")?.querySelector('input[name*="allocatedRating"]');
+    return sr2QueueActorEdit(this.actor, async () => {
+      if (this.actor.items.get(id) !== item) return false;
+      const saved = await sr2SaveSkill(this.actor, item, {
+        "system.allocatedRating": sr2SkillInferAllocatedRating(item.system) + delta,
+      });
+      if (saved && input && !this._dirtyFields.itemFields.get(id)?.has("system.allocatedRating"))
+        input.value = String(sr2SkillInferAllocatedRating(item.system));
+      return saved;
     });
-
-    const item = this.actor.items.get(skillId);
-    if (item && !item.system?.isFree) {
-      input.value = String(sr2SkillInferAllocatedRating(item.system));
-    }
   }
 
   _onOpenLeader(event) {
@@ -1586,15 +1314,6 @@ export class SR2ActorSheet extends ActorSheet {
       "system.resources.lifestyle": primary.type || "street",
       "system.creation.lifestyleMonths": primary.months || 1,
     });
-  }
-
-  /**
-   * Handle form submission to ensure all data is properly saved
-   */
-  async _onFormSubmit(event) {
-    sr2LogDebug("Form submitted");
-    // Let the default form submission handle the data
-    // Our _updateObject method will process it
   }
 
   /**
@@ -3383,20 +3102,10 @@ export class SR2ActorSheet extends ActorSheet {
         for (const key of Object.keys(updateData)) {
           if (key.endsWith("Rating")) updateData[key] = parseInt(updateData[key], 10) || 0;
         }
-        // Creation-mode clamping and SR2 conc/spec math
-        if (item.type === "skill" && ["baseSkill", "concentration", "specialization", "allocatedRating"]
-          .some(key => Object.hasOwn(updateData, "system." + key))) {
-          const nextSystem = {
-            ...item.system,
-            baseSkill: updateData["system.baseSkill"] ?? item.system.baseSkill,
-            concentration: updateData["system.concentration"] ?? item.system.concentration,
-            specialization: updateData["system.specialization"] ?? item.system.specialization,
-            allocatedRating: updateData["system.allocatedRating"] ?? item.system.allocatedRating,
-            isFree: updateData["system.isFree"] ?? item.system.isFree,
-          };
-
-          if (nextSystem.isFree) delete updateData["system.allocatedRating"];
-          else Object.assign(updateData, sr2SkillAllocationPatch(nextSystem, nextSystem.allocatedRating, creationMode));
+        if (item.type === "skill") {
+          if (await sr2SaveSkill(this.actor, item, updateData)) acknowledge(itemId);
+          else confirmed = false;
+          continue;
         }
 
         if (item.type === "spell" && updateData["system.force"] !== undefined) {
@@ -3448,25 +3157,17 @@ export class SR2ActorSheet extends ActorSheet {
       const bounds = sr2GetRacialAttributeBounds(metatype);
 
       const attrKeys = ["body", "quickness", "strength", "charisma", "intelligence", "willpower"];
-      const newAttributeValues = {};
       for (const key of attrKeys) {
         const path = `system.attributes.${key}.value`;
-        const raw =
-          actorUpdates[path] !== undefined
-            ? actorUpdates[path]
-            : this.actor.system.attributes?.[key]?.value;
+        if (!Object.hasOwn(actorUpdates, path)) continue;
+        const raw = actorUpdates[path];
         const value = creationMode ? sr2Clamp(raw, bounds[key].min, bounds[key].max) : Number(raw);
-        newAttributeValues[key] = Number.isFinite(value) ? value : 0;
-        if (actorUpdates[path] !== undefined) actorUpdates[path] = newAttributeValues[key];
+        actorUpdates[path] = Number.isFinite(value) ? value : 0;
       }
       if (await sr2SaveSheetFields(this.actor, this.actor, actorUpdates)) acknowledge();
       else confirmed = false;
     }
     return confirmed;
-  }
-
-  _trackDirtyFormFields(html) {
-    sr2TrackFormEdits(html, this._dirtyFields);
   }
 
   /**

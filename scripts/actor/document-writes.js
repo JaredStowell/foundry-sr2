@@ -45,7 +45,7 @@ export function sr2IsCurrentActor(actor) {
 }
 
 // A capped or modified value can look correct on a sheet without changing the
-// underlying record. Inspect only submitted numbers and flags. Avoid cloning
+// underlying record. Inspect submitted numbers, flags and selections. Avoid cloning
 // an entire inventory or comparing rich text that Foundry can normalize.
 function sourceMismatch(document, requested) {
   const source = document._source;
@@ -56,7 +56,8 @@ function sourceMismatch(document, requested) {
       !(
         Number.isFinite(expected) ||
         typeof expected === "boolean" ||
-        key.startsWith("system.operation.")
+        key.startsWith("system.operation.") ||
+        ["system.baseSkill", "system.concentration", "system.specialization"].includes(key)
       )
     )
       continue;

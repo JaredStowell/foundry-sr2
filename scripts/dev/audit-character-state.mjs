@@ -485,6 +485,33 @@ async function checkSkills() {
     await skillValues(creating),
     [6, 6, 10],
   );
+  const customSkill = item("skill", "Custom", {
+    baseSkill: "Legacy craft", concentration: "Old subject", specialization: "Specific work",
+    allocatedRating: 4, baseRating: 2, concentrationRating: 4, specializationRating: 6,
+  });
+  const custom = await renderSheet(runner([customSkill]).sheet);
+  compare("Custom skill choices are visible without catalog matches", [
+    custom.find(".base-skill-select").val(),
+    custom.find(".concentration-select").val(),
+    custom.find(".sr2-specialization").val(),
+  ], ["Legacy craft", "Old subject", "Specific work"]);
+  const specialized = runner([computer(4)]);
+  const edit = async (field, value) => {
+    const name = "items.Computer.system." + field;
+    await specialized.sheet._updateObject({ target: { name } }, { [name]: value });
+  };
+  await edit("concentration", "Software");
+  await edit("specialization", "Decking");
+  const controls = await renderSheet(specialized.sheet);
+  compare("Skill selections survive reopening", [
+    controls.find(".base-skill-select").val(),
+    controls.find(".concentration-select").val(),
+    controls.find(".sr2-specialization").val(),
+  ], ["Computer", "Software", "Decking"]);
+  const ratings = [];
+  specialized.sheet._showTargetNumberDialog = async (dice) => ratings.push(dice);
+  for (const button of controls.find(".skill-roll")) await specialized.sheet._onSkillRoll(event(button));
+  compare("Skill buttons use saved base, concentration and specialization", ratings, [2, 4, 6]);
   const changed = runner([computer(5)]);
   const sheet = await renderSheet(changed.sheet);
   await changed.items[0].update({ "system.allocatedRating": 3, "system.baseRating": 3 });

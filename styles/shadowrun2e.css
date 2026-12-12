@@ -7647,6 +7647,12 @@ header.window-header.flexrow.draggable.resizable {
   flex: 1;
 }
 
+.shadowrun2e .sr2-specialization {
+  margin-top: 4px;
+  width: 100%;
+}
+
+.shadowrun2e .skill-name-details .sr2-specialization,
 .shadowrun2e .skill-name-details select {
   width: 100%;
   margin-bottom: 2px;

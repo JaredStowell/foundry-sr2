@@ -384,10 +384,11 @@
               </div>
               <div class="skill-name-details">
                 <div class="base-skill">
-                  <select name="items.{{skill._id}}.system.baseSkill" data-dtype="String" class="base-skill-select" data-skill-id="{{skill._id}}">
+                  <select name="items.{{skill._id}}.system.baseSkill" data-dtype="String" class="base-skill-select" data-skill-id="{{skill._id}}" {{#if skill.system.isFree}}disabled{{/if}}>
                     <option value="">Select Base Skill...</option>
+                    {{#if skill.customBase}}<option value="{{skill.system.baseSkill}}" selected>{{skill.system.baseSkill}}</option>{{/if}}
                     {{#each @root.availableSkills as |skillData skillKey|}}
-                      <option value="{{skillKey}}" {{#if skillData.disabled}}disabled{{/if}} {{#if (eq skillKey ../skill.system.baseSkill)}}selected{{/if}}>{{skillData.name}}</option>
+                      <option value="{{skillKey}}" {{#if skillData.disabled}}disabled{{/if}} {{#if (eq skillKey skill.system.baseSkill)}}selected{{/if}}>{{skillData.name}}</option>
                     {{/each}}
                   </select>
                 </div>
@@ -400,10 +401,16 @@
                     <div class="concentration-section">
                       <select name="items.{{skill._id}}.system.concentration" data-dtype="String" class="concentration-select" data-skill-id="{{skill._id}}">
                         <option value="">Select Concentration...</option>
+                        {{#if skill.customConcentration}}<option value="{{skill.system.concentration}}" selected>{{skill.system.concentration}}</option>{{/if}}
                         {{#each skill.availableConcentrations as |concentration|}}
-                          <option value="{{concentration.name}}" {{#if (eq concentration.name ../skill.system.concentration)}}selected{{/if}}>{{concentration.name}}</option>
+                          <option value="{{concentration.name}}" {{#if (eq concentration.name skill.system.concentration)}}selected{{/if}}>{{concentration.name}}</option>
                         {{/each}}
                       </select>
+                      {{#if skill.system.concentration}}
+                        <input type="text" class="sr2-specialization" name="items.{{skill._id}}.system.specialization"
+                               value="{{skill.system.specialization}}" data-dtype="String" placeholder="Specialization (optional)"
+                               aria-label="Specialization for {{skill.system.concentration}}" />
+                      {{/if}}
                     </div>
                   {{/if}}
                 {{/if}}

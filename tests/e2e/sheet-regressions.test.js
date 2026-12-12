@@ -60,7 +60,6 @@ afterEach(() => {
 });
 
 async function loadSheet(actor) {
-  vi.resetModules();
   vi.stubGlobal(
     "ActorSheet",
     class {
@@ -98,6 +97,48 @@ describe("sheet save and reset regressions", () => {
     sheet._dirtyFields.itemFields.set(skill.id, new Set(["system.allocatedRating"]));
     await sheet._onSkillRoll({ currentTarget: target, preventDefault() {} });
     expect(sheet._showTargetNumberDialog.mock.calls.map((args) => args[0])).toEqual([3, 3, 5]);
+  });
+
+  it("saves each skill change once, clears the old specialty, and uses live values for rapid clicks", async () => {
+    const skill = { id: "x", name: "Computer", type: "skill", system: {
+      baseSkill: "Computer", concentration: "Software", specialization: "Decking",
+      allocatedRating: 4, baseRating: 2, concentrationRating: 4, specializationRating: 6,
+    }, update: vi.fn(saveDocument) };
+    const itemList = [skill, { id: "other", type: "skill", system: { baseSkill: "Etiquette" } }];
+    itemList.get = (id) => itemList.find((item) => item.id === id);
+    const sheet = await loadSheet({ items: itemList, system: {} });
+    const form = $(`<form><div class="skill-item">
+      <input name="items.x.system.concentration" value="Hardware">
+      <input name="items.x.system.allocatedRating" value="1">
+      <button data-skill-id="x" data-adjust="1" type="button">+</button>
+    </div></form>`);
+    sheet._trackDirtyFormFields(form);
+    const duplicate = vi.fn();
+    form.find("input").on("change", duplicate);
+    form.find("input").first().trigger("change");
+    await vi.waitFor(() => expect(sheet._dirtyFields.itemFields.size).toBe(0));
+    expect(duplicate).not.toHaveBeenCalled();
+    expect(skill.update).toHaveBeenCalledOnce();
+    expect(skill.system).toMatchObject({ concentration: "Hardware", specialization: "", baseRating: 3, concentrationRating: 5, specializationRating: 0 });
+    const adjust = () => sheet._onSkillAllocatedAdjust({
+      preventDefault() {}, stopPropagation() {}, currentTarget: form.find("button")[0],
+    });
+    await Promise.all([adjust(), adjust()]);
+    expect(skill.system.allocatedRating).toBe(6);
+    expect(form.find("input").last().val()).toBe("6");
+    const name = "items.x.system.baseSkill";
+    expect(await sheet._updateObject({ target: { name } }, { [name]: "Etiquette" })).toBe(false);
+    expect(skill.system.baseSkill).toBe("Computer");
+    expect(await sheet._updateObject({ target: { name } }, { [name]: "Biotech" })).toBe(true);
+    expect(skill).toMatchObject({ name: "Biotech", system: { baseRating: 6, concentration: "", specialization: "" } });
+  });
+
+  it("cannot repurpose a free language through an old skill row", async () => {
+    const skill = { id: "free", type: "skill", system: { baseSkill: "Language", isFree: true }, update: vi.fn() };
+    const sheet = await loadSheet({ items: new Map([["free", skill]]), system: {} });
+    const name = "items.free.system.baseSkill";
+    await sheet._updateObject({ target: { name } }, { [name]: "Computer" });
+    expect(skill.update).not.toHaveBeenCalled();
   });
 
   it("saves a name change even when the core change listener submits before dirty tracking", async () => {

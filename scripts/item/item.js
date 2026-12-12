@@ -1,6 +1,7 @@
 /**
  * Extend the basic Item with Shadowrun 2E specific functionality
  */
+import { sr2ReadSkillRatings } from "../sr2-rules.js";
 import { sr2ActionFlags } from "../audit/messages.js";
 import { sr2ApplyMessageMode } from "../utils/chat-mode.js";
 import { sr2AcceptDeckChange, sr2DeckChangeError } from "../rules/deck-limits.js";
@@ -27,32 +28,7 @@ export class SR2Item extends Item {
 
   /** @override */
   prepareDerivedData() {
-    const itemData = this;
     if (this.type === "program") this.system.memorySize = sr2ProgramMemorySize(this.system);
-
-    // Make separate methods for each Item type to keep things organized
-    this._prepareWeaponData(itemData);
-    this._prepareArmorData(itemData);
-  }
-
-  /**
-   * Prepare weapon specific data
-   */
-  _prepareWeaponData(itemData) {
-    if (itemData.type !== "weapon") return;
-
-    const systemData = itemData.system;
-    // Add weapon-specific calculations here
-  }
-
-  /**
-   * Prepare armor specific data
-   */
-  _prepareArmorData(itemData) {
-    if (itemData.type !== "armor") return;
-
-    const systemData = itemData.system;
-    // Add armor-specific calculations here
   }
 
   /**
@@ -158,7 +134,9 @@ export class SR2Item extends Item {
     const speaker = ChatMessage.getSpeaker({ actor: this.actor });
     const itemName = sr2EscapeHtml(this.name);
     const baseSkill = sr2EscapeHtml(this.system.baseSkill || "None");
-    const baseRating = Number(this.system.baseRating) || 0;
+    const { baseRating, concentrationRating, specializationRating } = sr2ReadSkillRatings(
+      this.system,
+    );
 
     let content = `<div class="skill-roll">
       <h3>${itemName}</h3>
@@ -167,11 +145,11 @@ export class SR2Item extends Item {
     `;
 
     if (this.system.concentration) {
-      content += `<p><strong>Concentration:</strong> ${sr2EscapeHtml(this.system.concentration)} (${Number(this.system.concentrationRating) || 0})</p>`;
+      content += `<p><strong>Concentration:</strong> ${sr2EscapeHtml(this.system.concentration)} (${concentrationRating})</p>`;
     }
 
     if (this.system.specialization) {
-      content += `<p><strong>Specialization:</strong> ${sr2EscapeHtml(this.system.specialization)} (${Number(this.system.specializationRating) || 0})</p>`;
+      content += `<p><strong>Specialization:</strong> ${sr2EscapeHtml(this.system.specialization)} (${specializationRating})</p>`;
     }
 
     content += `<p><em>Use the skill roll button for dice rolls.</em></p></div>`;

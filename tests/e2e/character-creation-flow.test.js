@@ -13,6 +13,8 @@ import {
   sr2ComputeSkillPointsSpent,
 } from "../../scripts/sr2-rules.js";
 
+import { sr2MarkDirtyField } from "../../scripts/actor/actor-sheet-save-helpers.js";
+
 function runAll(callbacks, args) {
   const results = [];
   for (const callback of callbacks) {
@@ -62,7 +64,6 @@ function createItemCollection(items = []) {
 }
 
 async function loadCharacterClasses() {
-  vi.resetModules();
   globalThis.Actor =
     globalThis.Actor ||
     class Actor {
@@ -91,7 +92,6 @@ async function loadCharacterClasses() {
 }
 
 async function loadItemBrowserClass() {
-  vi.resetModules();
   return (await import("../../scripts/item-browser.js")).SR2ItemBrowser;
 }
 
@@ -251,26 +251,24 @@ function createCharacterActorDocument(SR2Actor, overrides = {}) {
 }
 
 function createSheet(SR2ActorSheet, actor) {
-  const sheet = Object.create(SR2ActorSheet.prototype);
-  sheet.actor = actor;
-  sheet.object = actor;
+  const sheet = new SR2ActorSheet(actor);
   sheet.render = vi.fn();
   return sheet;
 }
 
-function buildSkillEvent(itemId, value) {
-  const element = {
-    value: String(value),
-    dataset: { skillId: itemId },
-    style: {},
-    closest: () => ({ dataset: { itemId } }),
-  };
+function editFields(sheet, event, fields) {
+  for (const name of Object.keys(fields)) sr2MarkDirtyField(sheet._dirtyFields, name);
+  return sheet._updateObject(event, fields);
+}
 
-  return {
+function editSkill(sheet, id, field, value) {
+  const input = { name: `items.${id}.system.${field}`, value: String(value) };
+  return sheet._onSkillChange({
     preventDefault: vi.fn(),
-    stopPropagation: vi.fn(),
-    currentTarget: element,
-  };
+    stopImmediatePropagation: vi.fn(),
+    currentTarget: input,
+    target: input,
+  });
 }
 
 async function attemptCreateItem(actor, data, userId = "U1") {
@@ -357,7 +355,7 @@ describe("character creation e2e flow (vitest integration)", () => {
     expect(actor.system.magic.awakened).toBe(true);
     expect(actor.items.filter((item) => item.system?.isFree)).toHaveLength(2);
 
-    await sheet._updateObject(
+    await editFields(sheet,
       { currentTarget: { name: "system.attributes.willpower.value" } },
       {
         "system.attributes.body.value": 3,
@@ -416,11 +414,11 @@ describe("character creation e2e flow (vitest integration)", () => {
       },
     });
 
-    await sheet._onSkillAllocatedRatingChange(buildSkillEvent(sorcery.id, 6));
-    await sheet._onSkillAllocatedRatingChange(buildSkillEvent(pistols.id, 5));
-    await sheet._onConcentrationChange(buildSkillEvent(pistols.id, "Semi-Automatics"));
-    await sheet._onSpecializationChange(buildSkillEvent(pistols.id, "Heavy Pistols"));
-    await sheet._onSkillAllocatedRatingChange(buildSkillEvent(biotech.id, 4));
+    await editSkill(sheet, sorcery.id, "allocatedRating", 6);
+    await editSkill(sheet, pistols.id, "allocatedRating", 5);
+    await editSkill(sheet, pistols.id, "concentration", "Semi-Automatics");
+    await editSkill(sheet, pistols.id, "specialization", "Heavy Pistols");
+    await editSkill(sheet, biotech.id, "allocatedRating", 4);
 
     expect(sr2ComputeSkillPointsSpent(actor.items.filter((item) => item.type === "skill"))).toBe(
       15,
@@ -891,7 +889,7 @@ describe("character creation e2e flow (vitest integration)", () => {
       "system.creation.forcePoints": 0,
     });
 
-    await sheet._updateObject(
+    await editFields(sheet,
       { currentTarget: { name: "system.attributes.willpower.value" } },
       {
         "system.attributes.body.value": 3,
@@ -902,7 +900,7 @@ describe("character creation e2e flow (vitest integration)", () => {
         "system.attributes.willpower.value": 4,
       },
     );
-    await sheet._updateObject(
+    await editFields(sheet,
       { currentTarget: { name: "system.attributes.body.value" } },
       {
         "system.attributes.body.value": 4,
@@ -955,8 +953,8 @@ describe("character creation e2e flow (vitest integration)", () => {
       },
     });
 
-    await sheet._onSkillAllocatedRatingChange(buildSkillEvent(pistols.id, 8));
-    await sheet._onSpecializationChange(buildSkillEvent(pistols.id, "Heavy Pistols"));
+    await editSkill(sheet, pistols.id, "allocatedRating", 8);
+    await editSkill(sheet, pistols.id, "specialization", "Heavy Pistols");
 
     expect(pistols.system.allocatedRating).toBe(6);
     expect(pistols.system.specialization).toBe("");
