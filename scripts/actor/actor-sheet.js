@@ -20,13 +20,14 @@ import {
   sr2SkillAllocationPatch,
   sr2SkillInferAllocatedRating,
 } from "../sr2-rules.js";
+import { sr2CreateOwnedItem, sr2DeleteOwnedItem, sr2IsOwnItemDrop } from "./inventory.js";
 import { sr2LogDebug } from "../utils/logger.js";
 import { sr2ApplyMessageMode } from "../utils/chat-mode.js";
 import { sr2ActionFlags } from "../audit/messages.js";
 import { sr2AuditIssue } from "../audit/history.js";
 import { SR2AuditLog } from "../audit/viewer.js";
 import { sr2ActorPools, sr2CanUserUpdateActor, SR2_ALL_POOL_KEYS } from "../pools.js";
-import { sr2QueueActorEdit, sr2SameDocument, sr2SaveSheetFields, sr2WriteValues } from "./document-writes.js";
+import { sr2QueueActorEdit, sr2SaveSheetFields, sr2WriteValues } from "./document-writes.js";
 import { sr2FundedItems } from "./purchases.js";
 import { sr2FocusPools, sr2FocusRefreshPatch } from "./focus-pools.js";
 import { sr2BindRollPools, sr2RollPoolLimit, sr2RollWithPools } from "./roll-pools.js";
@@ -35,7 +36,8 @@ import {
   rollEncounterInitiative,
   sr2RollInitiativeToChat,
 } from "../actions/initiative.js";
-import { sr2MagicText, sr2PostMagicResult, sr2RollDrain, sr2WoundSelector } from "./magic-rolls.js";
+import { sr2EscapeHtml } from "../utils/html.js";
+import { sr2PostMagicResult, sr2RollDrain, sr2WoundSelector } from "./magic-rolls.js";
 import { sr2PrepareSkillRoll } from "../actions/skill-roll.js";
 import { sr2BuildRangedModifierSummary } from "../rules/attack-modifiers.js";
 import {
@@ -64,10 +66,8 @@ import {
   sr2SummarizeCombatSpellDamage,
   sr2SummarizeSpellEffectResolution,
 } from "../rules/spell-resolution.js";
-import {
-  sr2ComputeInstalledBiowareIndex,
-  sr2EssenceSummary,
-} from "../rules/augmentation-effects.js";
+import { sr2EssenceSummary } from "../rules/augmentation-effects.js";
+import { sr2ToggleInstallation } from "./augmentations.js";
 import {
   loadSkillsData,
   sr2ApplyDamageToActor,
@@ -134,15 +134,7 @@ export class SR2ActorSheet extends ActorSheet {
   constructor(...args) {
     super(...args);
 
-    // Cache DOM lookups and debounce multi-click updates
-    this._domCache = new Map();
-    this._updateQueue = new Map();
-
-    this._boundOnActorUpdate = this._onActorUpdate.bind(this);
-    this._hasActorUpdateHook = false;
     this._dirtyFields = sr2CreateDirtyFieldState();
-
-    this._debouncedUpdate = this._debounce(this._processUpdateQueue.bind(this), 50);
   }
 
   /** @override */
@@ -610,12 +602,6 @@ export class SR2ActorSheet extends ActorSheet {
       log.render(true);
     });
 
-    // Set up actor update listener for external changes (once per sheet instance)
-    if (!this._hasActorUpdateHook && globalThis.Hooks) {
-      Hooks.on("updateActor", this._boundOnActorUpdate);
-      this._hasActorUpdateHook = true;
-    }
-
     // Ensure skill selects show correct values after render
     this._refreshSkillSelects(html);
 
@@ -732,61 +718,7 @@ export class SR2ActorSheet extends ActorSheet {
     html.find(".item-create").click(this._onItemCreate.bind(this));
 
     // Delete Inventory Item
-    html.find(".item-delete").click(async (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-
-      try {
-        // Get item ID from button's data attribute or parent element
-        const button = $(ev.currentTarget);
-
-        // Try multiple ways to get the item ID
-        let itemId =
-          button.attr("data-item-id") ||
-          button.data("item-id") ||
-          button.data("itemId") ||
-          button.parents(".item, .skill-item, .item-row").attr("data-item-id") ||
-          button.parents(".item, .skill-item, .item-row").data("item-id") ||
-          button.parents(".item, .skill-item, .item-row").data("itemId");
-
-        console.log("SR2E | Delete item button clicked, itemId:", itemId);
-        console.log("SR2E | Button data attributes:", button.get(0).dataset);
-        console.log(
-          "SR2E | Available items:",
-          this.actor.items.map((i) => ({ id: i.id, name: i.name, type: i.type })),
-        );
-
-        if (!itemId) {
-          console.warn("SR2E | No item ID found for delete operation");
-          ui.notifications.error("Could not find item to delete. Check console for details.");
-          return;
-        }
-
-        const item = this.actor.items.get(itemId);
-        if (item) {
-          // Confirm deletion for important items
-          const confirmDelete =
-            game.settings.get("core", "noCanvas") || confirm(`Delete ${item.name}?`);
-
-          if (confirmDelete) {
-            await item.delete();
-            const row = button.parents(".item, .skill-item, .item-row");
-            row.slideUp(200, () => this.render(false));
-            ui.notifications.info(`${item.name} deleted successfully.`);
-          }
-        } else {
-          console.warn(`SR2E | Item with ID ${itemId} not found in actor items`);
-          console.warn(
-            "SR2E | Available item IDs:",
-            this.actor.items.map((i) => i.id),
-          );
-          ui.notifications.error(`Could not find item with ID: ${itemId}`);
-        }
-      } catch (error) {
-        console.error("SR2E | Error deleting item:", error);
-        ui.notifications.error("Failed to delete item. Check console for details.");
-      }
-    });
+    html.find(".item-delete").click((event) => sr2DeleteOwnedItem(this.actor, event));
 
     // Active Effect management
     html.find(".effect-control").click((ev) => onManageActiveEffect(ev, this.actor));
@@ -869,35 +801,8 @@ export class SR2ActorSheet extends ActorSheet {
   /**
    * Handle creating a new Owned Item for the actor using initial data defined in the HTML dataset
    */
-  async _onItemCreate(event) {
-    event.preventDefault();
-    event.stopPropagation();
-
-    if (this._creatingEmbeddedItem) return;
-
-    this._creatingEmbeddedItem = true;
-    const createButton = event.currentTarget;
-    createButton.setAttribute("aria-disabled", "true");
-    const header = event.currentTarget;
-    const type = header.dataset.type;
-    const data = foundry.utils.deepClone(header.dataset);
-    const typeLabel = type ? type.charAt(0).toUpperCase() + type.slice(1) : "Item";
-    const name = `New ${typeLabel}`;
-    const itemData = {
-      name: name,
-      type: type,
-      system: data,
-    };
-    delete itemData.system["type"];
-
-    try {
-      const [created] = await this.actor.createEmbeddedDocuments("Item", [itemData]);
-      await this.render(false);
-      return created;
-    } finally {
-      this._creatingEmbeddedItem = false;
-      createButton.removeAttribute("aria-disabled");
-    }
+  _onItemCreate(event) {
+    return sr2CreateOwnedItem(this, event);
   }
 
   /**
@@ -2099,7 +2004,7 @@ export class SR2ActorSheet extends ActorSheet {
     const content = `
       <div class="target-number-dialog">
         <div class="roll-info">
-          <h3>${sr2MagicText(title)}</h3>
+          <h3>${sr2EscapeHtml(title)}</h3>
           <p><strong>Base Dice Pool:</strong> ${dicePool}</p>
         </div>
         
@@ -2170,7 +2075,7 @@ export class SR2ActorSheet extends ActorSheet {
 	            <div class="pool-option">
 	              <label>
 	                <input type="checkbox" name="pool-${pool.key}" value="${pool.key}" class="pool-checkbox" ${disabledAttr} ${tooltipAttr}>
-	                <span class="pool-label">${sr2MagicText(poolLabel)}</span>
+	                <span class="pool-label">${sr2EscapeHtml(poolLabel)}</span>
 	              </label>
 	              <input type="number" name="pool-${pool.key}-dice" 
 	                     min="0" ${maxAttr} value="0" disabled class="pool-dice-input">
@@ -3308,26 +3213,7 @@ export class SR2ActorSheet extends ActorSheet {
       // Import the item browser dynamically
       const { SR2ItemBrowser } = await import("/systems/shadowrun2e/scripts/item-browser.js");
 
-      // Create a custom item browser with totem selection handling
       const browser = new SR2ItemBrowser(this.actor, "totem", {});
-
-      // Override the default item creation to handle totem selection
-      const originalAddItem = browser.addItem;
-      browser.addItem = async (item) => {
-        // First, unselect any existing totems
-        const existingTotems = this.actor.items.filter((i) => i.type === "totem");
-        for (const existingTotem of existingTotems) {
-          await existingTotem.update({ "system.isSelected": false });
-        }
-
-        // Then add the new totem and mark it as selected
-        const newItem = await originalAddItem.call(browser, item);
-        if (newItem) {
-          await newItem.update({ "system.isSelected": true });
-        }
-        return newItem;
-      };
-
       browser.render(true);
     } catch (error) {
       console.error("SR2E | Failed to open totem browser", error);
@@ -3335,362 +3221,12 @@ export class SR2ActorSheet extends ActorSheet {
     }
   }
 
-  /**
-   * Handle cyberware installation toggle
-   */
-  async _onCyberwareInstall(event) {
-    event.preventDefault();
-    const checkbox = event.currentTarget;
-    const itemId = checkbox.dataset.itemId;
-    const item = this.actor.items.get(itemId);
-
-    if (!item) return;
-
-    const round2 = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
-
-    const isInstalling = checkbox.checked;
-    const essenceCost = round2(parseFloat(item.system.essence) || 0);
-
-    try {
-      if (isInstalling) {
-        // Check if installing this cyberware would reduce essence below 0.1
-        const essence = this.actor.system.attributes.essence;
-        const derivedEssence = sr2EssenceSummary(essence, this.actor.items).current;
-        const currentEssence = Math.min(derivedEssence, Number(essence.value ?? derivedEssence));
-        const remainingEssence = round2(currentEssence - essenceCost);
-
-        if (remainingEssence < 0.1) {
-          // Prevent installation
-          checkbox.checked = false;
-          ui.notifications.error(
-            `Cannot install ${item.name}. Essence cost (${essenceCost}) would reduce your Essence below 0.1. ` +
-              `Current Essence: ${currentEssence.toFixed(2)}, Required: ${essenceCost.toFixed(2)}`,
-          );
-          return;
-        }
-
-        // Show confirmation for significant essence loss
-        if (essenceCost >= 1.0) {
-          const confirm = await Dialog.confirm({
-            options: { classes: ["dialog", "sr2-dialog"] },
-            title: "Cyberware Installation",
-            content: `<p>Installing <strong>${item.name}</strong> will permanently reduce your Essence by <strong>${essenceCost}</strong>.</p>
-                     <p>Current Essence: <strong>${currentEssence.toFixed(2)}</strong></p>
-                     <p>New Essence: <strong>${remainingEssence.toFixed(2)}</strong></p>
-                     <p>This cannot be undone. Continue?</p>`,
-            yes: () => true,
-            no: () => false,
-          });
-
-          if (!confirm) {
-            checkbox.checked = false;
-            return;
-          }
-        }
-
-        // Install the cyberware
-        await item.update({ "system.installed": true });
-        ui.notifications.info(`${item.name} installed. Essence reduced by ${essenceCost}.`);
-      } else {
-        // Uninstall the cyberware
-        const confirm = await Dialog.confirm({
-          options: { classes: ["dialog", "sr2-dialog"] },
-          title: "Cyberware Removal",
-          content: `<p>Are you sure you want to remove <strong>${item.name}</strong>?</p>
-                   <p>This will restore <strong>${essenceCost}</strong> Essence.</p>
-                   <p><em>Note: In Shadowrun, cyberware removal typically requires surgery and may have complications.</em></p>`,
-          yes: () => true,
-          no: () => false,
-        });
-
-        if (!confirm) {
-          checkbox.checked = true;
-          return;
-        }
-
-        await item.update({ "system.installed": false });
-        ui.notifications.info(`${item.name} removed. Essence restored by ${essenceCost}.`);
-      }
-
-      // Refresh the sheet to update essence display
-      this.render(false);
-    } catch (error) {
-      console.error("SR2E | Failed to toggle cyberware installation", error);
-      ui.notifications.error("Cyberware installation failed (see console).");
-      checkbox.checked = !!item.system.installed;
-      this.render(false);
-    }
+  _onCyberwareInstall(event) {
+    return sr2ToggleInstallation(this, event, "cyberware");
   }
 
-  /**
-   * Handle bioware installation toggle
-   */
-  async _onBiowareInstall(event) {
-    event.preventDefault();
-    const checkbox = event.currentTarget;
-    const itemId = checkbox.dataset.itemId;
-    const item = this.actor.items.get(itemId);
-
-    if (!item) return;
-
-    const isInstalling = checkbox.checked;
-    const bioIndex = parseFloat(item.system.bioIndex) || 0;
-
-    try {
-      if (isInstalling) {
-        // Calculate current Bio Index usage
-        const currentBioIndex = sr2ComputeInstalledBiowareIndex(this.actor.items, {
-          excludeItemId: itemId,
-        });
-
-        // Bio Index limit is typically equal to Essence (rounded down)
-        const essenceValue = Math.floor(this.actor.system.attributes.essence.value ?? 6);
-        const remainingBioIndex = essenceValue - currentBioIndex;
-
-        if (bioIndex > remainingBioIndex) {
-          // Prevent installation
-          checkbox.checked = false;
-          ui.notifications.error(
-            `Cannot install ${item.name}. Bio Index cost (${bioIndex}) exceeds available capacity. ` +
-              `Available Bio Index: ${remainingBioIndex.toFixed(2)}, Required: ${bioIndex.toFixed(2)}`,
-          );
-          return;
-        }
-
-        // Show confirmation for bioware installation
-        if (bioIndex >= 1.0) {
-          const confirm = await Dialog.confirm({
-            options: { classes: ["dialog", "sr2-dialog"] },
-            title: "Bioware Installation",
-            content: `<p>Installing <strong>${item.name}</strong> will use <strong>${bioIndex}</strong> Bio Index.</p>
-                     <p>Current Bio Index Used: <strong>${currentBioIndex.toFixed(2)}</strong></p>
-                     <p>Bio Index Limit: <strong>${essenceValue}</strong></p>
-                     <p>Remaining after installation: <strong>${(remainingBioIndex - bioIndex).toFixed(2)}</strong></p>
-                     <p>Continue?</p>`,
-            yes: () => true,
-            no: () => false,
-          });
-
-          if (!confirm) {
-            checkbox.checked = false;
-            return;
-          }
-        }
-
-        // Install the bioware
-        await item.update({ "system.installed": true });
-        ui.notifications.info(`${item.name} installed. Bio Index used: ${bioIndex}.`);
-      } else {
-        // Uninstall the bioware
-        const confirm = await Dialog.confirm({
-          options: { classes: ["dialog", "sr2-dialog"] },
-          title: "Bioware Removal",
-          content: `<p>Are you sure you want to remove <strong>${item.name}</strong>?</p>
-                   <p>This will free up <strong>${bioIndex}</strong> Bio Index.</p>
-                   <p><em>Note: In Shadowrun, bioware removal typically requires surgery and may have complications.</em></p>`,
-          yes: () => true,
-          no: () => false,
-        });
-
-        if (!confirm) {
-          checkbox.checked = true;
-          return;
-        }
-
-        await item.update({ "system.installed": false });
-        ui.notifications.info(`${item.name} removed. Bio Index freed: ${bioIndex}.`);
-      }
-
-      // Refresh the sheet to update displays
-      this.render(false);
-    } catch (error) {
-      console.error("SR2E | Failed to toggle bioware installation", error);
-      ui.notifications.error("Bioware installation failed (see console).");
-      checkbox.checked = !!item.system.installed;
-      this.render(false);
-    }
-  }
-
-  /**
-   * Handle damage box clicks
-   */
-  async _onDamageBoxClick(event) {
-    event.preventDefault();
-
-    // Find the actual damage box element (in case user clicked on a child element)
-    let element = event.currentTarget;
-    if (!element.classList.contains("damage-box")) {
-      element = element.closest(".damage-box");
-    }
-
-    if (!element) {
-      console.error("SR2E | Could not find damage box element");
-      return;
-    }
-
-    try {
-      // Try to get box number from multiple sources
-      let boxNumberStr = element.dataset.boxNumber || element.getAttribute("data-box-number");
-
-      // If we still don't have a box number, try to find it from the element's position
-      if (!boxNumberStr) {
-        const damageBoxes = element.parentElement.querySelectorAll(".damage-box");
-        const index = Array.from(damageBoxes).indexOf(element);
-        if (index >= 0) {
-          boxNumberStr = (index + 1).toString();
-          console.log("SR2E | Box number derived from position:", boxNumberStr);
-        }
-      }
-
-      // Last resort: try to get it from the text content of the box-number span
-      if (!boxNumberStr) {
-        const boxNumberSpan = element.querySelector(".box-number");
-        if (boxNumberSpan && boxNumberSpan.textContent) {
-          boxNumberStr = boxNumberSpan.textContent.trim();
-          console.log("SR2E | Box number derived from text content:", boxNumberStr);
-        }
-      }
-
-      // Validate input parameters
-      const boxNumber = parseInt(boxNumberStr);
-      const damageBoxesContainer = element.closest(".damage-boxes");
-
-      if (!damageBoxesContainer) {
-        throw new Error("Damage box container not found");
-      }
-
-      const damageType = damageBoxesContainer.dataset.damageType;
-
-      // Validate box number
-      if (isNaN(boxNumber) || boxNumber < 1 || boxNumber > 10) {
-        console.error("SR2E | Box number validation failed:", {
-          boxNumberStr,
-          boxNumber,
-          isNaN: isNaN(boxNumber),
-          element: element,
-          dataset: element.dataset,
-        });
-        throw new Error(`Invalid box number: ${boxNumber}. Must be between 1 and 10.`);
-      }
-
-      // Validate damage type
-      if (!damageType || !["physical", "stun"].includes(damageType)) {
-        throw new Error(`Invalid damage type: ${damageType}. Must be 'physical' or 'stun'.`);
-      }
-
-      // Validate actor data exists and has proper structure
-      if (!this.actor) {
-        throw new Error("Actor not found");
-      }
-
-      if (!this.actor.system) {
-        throw new Error("Actor system data not found");
-      }
-
-      if (!this.actor.system.health) {
-        throw new Error("Actor health data not found");
-      }
-
-      if (!this.actor.system.health[damageType]) {
-        throw new Error(`Actor ${damageType} health data not found`);
-      }
-
-      const currentDamage = Number(this.actor.system.health[damageType].value);
-      if (!Number.isFinite(currentDamage)) {
-        ui.notifications.warn("Check the existing damage value before editing it.");
-        return;
-      }
-
-      let newDamage;
-
-      // If clicking on the current damage level, reset to 0
-      if (boxNumber === currentDamage) {
-        newDamage = 0;
-      } else {
-        // Otherwise set damage to the clicked box number
-        newDamage = boxNumber;
-      }
-
-      // Validate and clamp damage within bounds (0-10)
-      if (typeof newDamage !== "number" || isNaN(newDamage)) {
-        throw new Error(`Invalid damage value calculated: ${newDamage}`);
-      }
-
-      newDamage = sr2Clamp(newDamage, 0, 10);
-
-      // Validate that the new damage value is different from current
-      if (newDamage === currentDamage) {
-        console.log(`SR2E | ${damageType} damage already at ${newDamage}, no update needed`);
-        return;
-      }
-
-      // Update the actor's damage value using debounced update system
-      try {
-        // Use queued update for better concurrent handling
-        this._queueUpdate({
-          [`system.health.${damageType}.value`]: newDamage,
-        });
-
-        console.log(
-          `SR2E | Queued ${damageType} damage update from ${currentDamage} to ${newDamage}`,
-        );
-
-        // Provide immediate UI feedback
-        this._updateDamageBoxDisplay(damageType, newDamage);
-
-        // Provide user feedback for significant damage changes
-        if (newDamage >= 8 && currentDamage < 8) {
-          ui.notifications.warn(
-            `${this.actor.name} has taken severe ${damageType} damage (${newDamage}/10)!`,
-          );
-        } else if (newDamage === 10 && currentDamage < 10) {
-          ui.notifications.error(`${this.actor.name} has reached maximum ${damageType} damage!`);
-        } else if (newDamage === 0 && currentDamage > 0) {
-          ui.notifications.info(`${this.actor.name}'s ${damageType} damage has been cleared.`);
-        }
-      } catch (updateError) {
-        console.error(`SR2E | Failed to queue ${damageType} damage update:`, updateError);
-        ui.notifications.error(
-          `Failed to update ${damageType} damage. The character sheet may be locked or you may not have permission.`,
-        );
-        throw updateError;
-      }
-    } catch (error) {
-      console.error("SR2E | Error handling damage box click:", error);
-      ui.notifications.error(`Error updating damage: ${error.message}`);
-
-      // Try to refresh the sheet to show current state
-      try {
-        this.render(false);
-      } catch (renderError) {
-        console.error("SR2E | Failed to refresh sheet after damage error:", renderError);
-      }
-    }
-  }
-
-  /**
-   * Test function to validate damage box functionality
-   */
-  _testDamageBoxes() {
-    console.log("SR2E | Testing damage box functionality...");
-
-    const physicalBoxes = this.element.find(
-      '.damage-boxes[data-damage-type="physical"] .damage-box',
-    );
-    const stunBoxes = this.element.find('.damage-boxes[data-damage-type="stun"] .damage-box');
-
-    console.log("SR2E | Found physical damage boxes:", physicalBoxes.length);
-    console.log("SR2E | Found stun damage boxes:", stunBoxes.length);
-
-    physicalBoxes.each((index, element) => {
-      const boxNumber = element.dataset.boxNumber || element.getAttribute("data-box-number");
-      console.log(`SR2E | Physical box ${index + 1}: data-box-number = ${boxNumber}`);
-    });
-
-    stunBoxes.each((index, element) => {
-      const boxNumber = element.dataset.boxNumber || element.getAttribute("data-box-number");
-      console.log(`SR2E | Stun box ${index + 1}: data-box-number = ${boxNumber}`);
-    });
+  _onBiowareInstall(event) {
+    return sr2ToggleInstallation(this, event, "bioware");
   }
 
   async _onDamageAdjust(event) {
@@ -3776,481 +3312,6 @@ export class SR2ActorSheet extends ActorSheet {
       console.error("SR2E | Error rolling initiative:", error);
       ui.notifications.error("Failed to roll initiative (see console).");
     }
-  }
-
-  /**
-   * Handle keyboard navigation for damage boxes
-   */
-  _onDamageBoxKeydown(event) {
-    const element = event.currentTarget;
-    const damageBoxes = element.closest(".damage-boxes");
-    const allBoxes = Array.from(damageBoxes.querySelectorAll(".damage-box"));
-    const currentIndex = allBoxes.indexOf(element);
-
-    let targetIndex = currentIndex;
-    let handled = false;
-
-    switch (event.key) {
-      case "Enter":
-      case " ":
-        // Activate the damage box (same as clicking)
-        event.preventDefault();
-        this._onDamageBoxClick(event);
-        handled = true;
-        break;
-
-      case "ArrowLeft":
-      case "ArrowUp":
-        event.preventDefault();
-        targetIndex = Math.max(0, currentIndex - 1);
-        handled = true;
-        break;
-
-      case "ArrowRight":
-      case "ArrowDown":
-        event.preventDefault();
-        targetIndex = Math.min(allBoxes.length - 1, currentIndex + 1);
-        handled = true;
-        break;
-
-      case "Home":
-        event.preventDefault();
-        targetIndex = 0;
-        handled = true;
-        break;
-
-      case "End":
-        event.preventDefault();
-        targetIndex = allBoxes.length - 1;
-        handled = true;
-        break;
-
-      case "0":
-      case "Delete":
-      case "Backspace":
-        // Clear all damage
-        event.preventDefault();
-        const damageType = damageBoxes.dataset.damageType;
-        this._clearDamage(damageType);
-        handled = true;
-        break;
-
-      default:
-        // Handle number keys 1-9 for direct damage setting
-        if (event.key >= "1" && event.key <= "9") {
-          event.preventDefault();
-          const boxNumber = parseInt(event.key);
-          if (boxNumber <= allBoxes.length) {
-            // Create a synthetic click event for the target box
-            const targetBox = allBoxes[boxNumber - 1];
-            const syntheticEvent = {
-              preventDefault: () => {},
-              currentTarget: targetBox,
-            };
-            this._onDamageBoxClick(syntheticEvent);
-            // Focus the target box
-            targetBox.focus();
-          }
-          handled = true;
-        }
-        break;
-    }
-
-    // Move focus to target box if navigation occurred
-    if (handled && targetIndex !== currentIndex && allBoxes[targetIndex]) {
-      this._updateDamageBoxTabIndex(damageBoxes, targetIndex);
-      allBoxes[targetIndex].focus();
-    }
-  }
-
-  /**
-   * Handle focus management for damage box groups
-   */
-  _onDamageBoxesFocusIn(event) {
-    const damageBoxes = event.currentTarget;
-    const focusedBox = event.target;
-
-    if (focusedBox.classList.contains("damage-box")) {
-      const allBoxes = Array.from(damageBoxes.querySelectorAll(".damage-box"));
-      const focusedIndex = allBoxes.indexOf(focusedBox);
-      this._updateDamageBoxTabIndex(damageBoxes, focusedIndex);
-    }
-  }
-
-  /**
-   * Update tabindex for damage boxes to maintain proper keyboard navigation
-   */
-  _updateDamageBoxTabIndex(damageBoxes, focusedIndex) {
-    const allBoxes = damageBoxes.querySelectorAll(".damage-box");
-    allBoxes.forEach((box, index) => {
-      box.tabIndex = index === focusedIndex ? 0 : -1;
-    });
-  }
-
-  /**
-   * Clear all damage for a specific damage type
-   */
-  async _clearDamage(damageType) {
-    try {
-      if (!["physical", "stun"].includes(damageType)) {
-        throw new Error(`Invalid damage type: ${damageType}`);
-      }
-
-      const currentDamage = this.actor.system.health[damageType].value;
-
-      if (currentDamage === 0) {
-        ui.notifications.info(`${damageType} damage is already at 0.`);
-        return;
-      }
-
-      // Update the actor's damage value
-      this._queueUpdate({
-        [`system.health.${damageType}.value`]: 0,
-      });
-
-      // Provide immediate UI feedback
-      this._updateDamageBoxDisplay(damageType, 0);
-
-      ui.notifications.info(`${this.actor.name}'s ${damageType} damage has been cleared.`);
-    } catch (error) {
-      console.error(`SR2E | Error clearing ${damageType} damage:`, error);
-      ui.notifications.error(`Failed to clear ${damageType} damage: ${error.message}`);
-    }
-  }
-
-  /**
-   * Performance optimization: Debounce function
-   */
-  _debounce(func, wait) {
-    let timeout;
-    return function executedFunction(...args) {
-      const later = () => {
-        clearTimeout(timeout);
-        func(...args);
-      };
-      clearTimeout(timeout);
-      timeout = setTimeout(later, wait);
-    };
-  }
-
-  /**
-   * Performance optimization: Cache DOM elements
-   */
-  _getCachedElement(selector) {
-    if (!this._domCache.has(selector)) {
-      const element = this.element.find(selector);
-      if (element.length > 0) {
-        this._domCache.set(selector, element);
-      }
-    }
-    return this._domCache.get(selector);
-  }
-
-  /**
-   * Performance optimization: Clear DOM cache when sheet is rendered
-   */
-  _clearDomCache() {
-    this._domCache.clear();
-  }
-
-  /**
-   * Performance optimization: Queue updates to prevent excessive database writes
-   */
-  _queueUpdate(updateData) {
-    // Merge with existing queued updates
-    for (const [key, value] of Object.entries(updateData)) {
-      this._updateQueue.set(key, value);
-    }
-
-    // Debounce the actual update
-    this._debouncedUpdate();
-  }
-
-  /**
-   * Performance optimization: Process queued updates
-   */
-  async _processUpdateQueue() {
-    if (this._updateQueue.size === 0) return;
-
-    // Convert Map to object
-    const updateData = {};
-    for (const [key, value] of this._updateQueue.entries()) {
-      updateData[key] = value;
-    }
-
-    // Clear the queue
-    this._updateQueue.clear();
-
-    try {
-      const saved = await this._adjustTrackedValue("Condition adjustment", () => updateData);
-      if (!saved) this._synchronizeUIState();
-    } catch (error) {
-      console.error("SR2E | Failed to process update queue:", error);
-    }
-  }
-
-  /**
-   * Performance optimization: Optimized damage box display update
-   */
-  _updateDamageBoxDisplay(damageType, newDamage) {
-    try {
-      // Use cached selector for better performance
-      const damageBoxes = this._getCachedElement(
-        `.damage-boxes[data-damage-type="${damageType}"] .damage-box`,
-      );
-
-      if (!damageBoxes || damageBoxes.length === 0) {
-        console.warn(`SR2E | No damage boxes found for type: ${damageType}`);
-        return;
-      }
-
-      // Batch DOM updates for better performance
-      const updates = [];
-
-      damageBoxes.each((index, box) => {
-        const boxNumber = parseInt(box.dataset.boxNumber);
-        const shouldBeFilled = boxNumber <= newDamage;
-        const currentlyFilled = box.dataset.filled === "true";
-
-        if (shouldBeFilled !== currentlyFilled) {
-          updates.push({
-            element: box,
-            filled: shouldBeFilled,
-            boxNumber: boxNumber,
-          });
-        }
-      });
-
-      // Apply all updates at once
-      updates.forEach((update) => {
-        update.element.dataset.filled = update.filled.toString();
-        update.element.setAttribute("aria-checked", update.filled.toString());
-      });
-
-      // Update damage counter with cached element
-      const damageCounter = this._getCachedElement(`.${damageType}-monitor .damage-counter`);
-      if (damageCounter && damageCounter.length > 0) {
-        const maxDamage = this.actor.system.health[damageType].max || 10;
-        damageCounter.text(`${newDamage}/${maxDamage}`);
-      }
-    } catch (error) {
-      console.error(`SR2E | Error updating ${damageType} damage display:`, error);
-    }
-  }
-
-  /**
-   * Synchronize UI state across different parts of the character sheet
-   * Ensures combat panel updates are reflected elsewhere
-   */
-  _synchronizeUIState() {
-    try {
-      // Update damage displays in other tabs if they exist
-      this._updateDamageDisplays();
-
-      // Trigger any dependent calculations
-      this._updateDependentValues();
-
-      // Emit custom event for other systems to listen to
-      this._emitCombatStateChange();
-    } catch (error) {
-      console.error("SR2E | Error synchronizing UI state:", error);
-      // Don't throw error, just log it since this is a synchronization function
-    }
-  }
-
-  /**
-   * Update damage displays throughout the character sheet
-   */
-  _updateDamageDisplays() {
-    try {
-      if (!this.actor?.system?.health) return;
-
-      const physicalDamage = this.actor.system.health.physical?.value || 0;
-      const stunDamage = this.actor.system.health.stun?.value || 0;
-
-      // Update any damage indicators outside the combat panel
-      const damageIndicators = this.element.find(".damage-indicator, .health-status");
-      damageIndicators.each((index, element) => {
-        try {
-          const $element = $(element);
-          const damageType = $element.data("damage-type");
-
-          if (damageType === "physical") {
-            $element.text(physicalDamage);
-            $element.attr("data-damage-level", physicalDamage);
-          } else if (damageType === "stun") {
-            $element.text(stunDamage);
-            $element.attr("data-damage-level", stunDamage);
-          }
-        } catch (elementError) {
-          console.warn("SR2E | Error updating damage indicator:", elementError);
-        }
-      });
-
-      // Update damage-based CSS classes for visual feedback
-      this.element.removeClass("light-damage moderate-damage heavy-damage critical-damage");
-
-      const totalDamage = physicalDamage + stunDamage;
-      if (totalDamage >= 16) {
-        this.element.addClass("critical-damage");
-      } else if (totalDamage >= 12) {
-        this.element.addClass("heavy-damage");
-      } else if (totalDamage >= 6) {
-        this.element.addClass("moderate-damage");
-      } else if (totalDamage > 0) {
-        this.element.addClass("light-damage");
-      }
-    } catch (error) {
-      console.error("SR2E | Error updating damage displays:", error);
-    }
-  }
-
-  /**
-   * Update values that depend on combat state (damage penalties, etc.)
-   */
-  _updateDependentValues() {
-    try {
-      if (!this.actor?.system?.health) return;
-
-      const physicalDamage = this.actor.system.health.physical?.value || 0;
-      const stunDamage = this.actor.system.health.stun?.value || 0;
-
-      // Calculate damage penalties according to SR2 rules
-      // Physical damage: -1 die per 3 boxes of damage
-      // Stun damage: -1 die per 3 boxes of damage
-      const physicalPenalty = Math.floor(physicalDamage / 3);
-      const stunPenalty = Math.floor(stunDamage / 3);
-      const totalPenalty = physicalPenalty + stunPenalty;
-
-      // Update penalty displays
-      const penaltyIndicators = this.element.find(".damage-penalty, .wound-penalty");
-      penaltyIndicators.each((index, element) => {
-        try {
-          const $element = $(element);
-          $element.text(totalPenalty > 0 ? `-${totalPenalty}` : "0");
-          $element.attr("data-penalty", totalPenalty);
-
-          // Add visual styling based on penalty severity
-          $element.removeClass("minor-penalty major-penalty severe-penalty");
-          if (totalPenalty >= 6) {
-            $element.addClass("severe-penalty");
-          } else if (totalPenalty >= 3) {
-            $element.addClass("major-penalty");
-          } else if (totalPenalty > 0) {
-            $element.addClass("minor-penalty");
-          }
-        } catch (elementError) {
-          console.warn("SR2E | Error updating penalty indicator:", elementError);
-        }
-      });
-    } catch (error) {
-      console.error("SR2E | Error updating dependent values:", error);
-    }
-  }
-
-  /**
-   * Emit custom event for combat state changes
-   */
-  _emitCombatStateChange() {
-    try {
-      const combatState = {
-        actorId: this.actor.id,
-        physicalDamage: this.actor.system.health?.physical?.value || 0,
-        stunDamage: this.actor.system.health?.stun?.value || 0,
-        timestamp: Date.now(),
-      };
-
-      // Emit event for other systems to listen to
-      Hooks.callAll("sr2e.combatStateChanged", combatState);
-
-      // Also emit on the actor for actor-specific listeners
-      if (this.actor.sheet) {
-        $(this.actor.sheet.element).trigger("combatStateChanged", combatState);
-      }
-    } catch (error) {
-      console.error("SR2E | Error emitting combat state change:", error);
-    }
-  }
-
-  /**
-   * Override the render method to handle loading states
-   */
-  async render(force = false, options = {}) {
-    try {
-      this._clearDomCache();
-
-      // Add loading state
-      if (this.element && this.element.length > 0) {
-        this.element.addClass("loading");
-      }
-
-      // Call parent render method
-      const result = await super.render(force, options);
-
-      // Remove loading state and synchronize UI
-      if (this.element && this.element.length > 0) {
-        this.element.removeClass("loading");
-
-        // Synchronize UI state after render
-        setTimeout(() => {
-          this._synchronizeUIState();
-        }, 100);
-      }
-
-      return result;
-    } catch (error) {
-      console.error("SR2E | Error rendering character sheet:", error);
-
-      // Remove loading state even on error
-      if (this.element && this.element.length > 0) {
-        this.element.removeClass("loading");
-      }
-
-      // Show user-friendly error
-      ui.notifications.error("Failed to render character sheet. Try refreshing the page.");
-      throw error;
-    }
-  }
-
-  /**
-   * Handle actor data updates from external sources
-   */
-  _onActorUpdate(actor, updateData, options, userId) {
-    try {
-      // Only process updates for this actor
-      if (!sr2SameDocument(actor, this.actor)) return;
-
-      // Check if combat-related data was updated
-      const combatDataUpdated =
-        updateData.system?.health || updateData.system?.attributes?.reaction;
-
-      if (combatDataUpdated) {
-        // Synchronize UI with a small delay to ensure data is fully updated
-        setTimeout(() => {
-          this._synchronizeUIState();
-        }, 50);
-      }
-    } catch (error) {
-      console.error("SR2E | Error handling actor update:", error);
-    }
-  }
-
-  /**
-   * Clean up listeners when sheet is closed
-   */
-  async close(options = {}) {
-    if (this._hasActorUpdateHook && globalThis.Hooks) {
-      Hooks.off("updateActor", this._boundOnActorUpdate);
-      this._hasActorUpdateHook = false;
-    }
-
-    // Flush any pending queued updates (e.g., damage clicks) before closing
-    if (this._updateQueue?.size > 0) {
-      await this._processUpdateQueue();
-    }
-
-    this._clearDomCache();
-    return super.close(options);
   }
 
   /** @override */
@@ -4434,18 +3495,7 @@ export class SR2ActorSheet extends ActorSheet {
 
   /** @override */
   async _onDrop(event) {
-    const data = TextEditor.getDragEventData(event);
-
-    // Prevent dropping an owned item from this same actor onto this sheet, which creates duplicates.
-    if (data?.type === "Item") {
-      const uuid = data.uuid ?? data.data?.uuid;
-      if (uuid && this.actor?.uuid && uuid.startsWith(`${this.actor.uuid}.Item.`)) {
-        event.preventDefault();
-        event.stopPropagation();
-        return false;
-      }
-    }
-
+    if (sr2IsOwnItemDrop(this.actor, event)) return false;
     return super._onDrop(event);
   }
 

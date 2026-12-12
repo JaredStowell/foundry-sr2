@@ -1,18 +1,9 @@
+import { sr2EscapeHtml } from "../utils/html.js";
+
 const SR2_CHAT_COMMAND_HOOKS_KEY = "__sr2ChatCommandHooksInstalled";
 const SR2_RTN_COMMAND_REGEX = /^\/rtn(?:\s|$)/i;
 const SR2_RTN_CHAT_COMMAND_REGEX = /^(\/rtn)(?:\s+([^]*))?$/i;
 const SR2_RTN_USAGE = "Usage: /rtn <diceFormula> <targetNumber> (example: /rtn 1d6+4 5)";
-
-function sr2EscapeHtml(value) {
-  const escapeHTML = globalThis.foundry?.utils?.escapeHTML;
-  if (typeof escapeHTML === "function") return escapeHTML(String(value ?? ""));
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
 
 export function sr2ParseRtnCommand(messageText) {
   const content = String(messageText ?? "").trim();

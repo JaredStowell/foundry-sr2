@@ -6,21 +6,7 @@ import { sr2ApplyMessageMode } from "../utils/chat-mode.js";
 import { sr2AcceptDeckChange, sr2DeckChangeError } from "../rules/deck-limits.js";
 import { sr2ProgramMemorySize } from "../rules/matrix-rigging.js";
 
-function sr2EscapeHtml(value) {
-  const raw = String(value ?? "");
-  if (globalThis.foundry?.utils?.escapeHTML) return globalThis.foundry.utils.escapeHTML(raw);
-  return raw.replace(
-    /[&<>"']/g,
-    (c) =>
-      ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#039;",
-      })[c],
-  );
-}
+import { sr2EscapeHtml } from "../utils/html.js";
 
 export class SR2Item extends Item {
   /** @override */

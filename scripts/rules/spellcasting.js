@@ -39,7 +39,7 @@ export function sr2SpellTargetLabel(spell) {
   const explicit = String(spell?.system?.target || "").trim();
   // Older items sometimes saved the default resistance attribute as Target.
   if (
-    (!explicit || /^(willpower|body)(\s*[[(]r[\])])?$/i.test(explicit)) &&
+    (!explicit || /^(willpower|body)(?:\s*(?:\[r\]|\(r\)))?$/i.test(explicit)) &&
     (name === "heal" || name === "treat")
   ) {
     return name === "heal" ? "10 - Essence" : "8 - Essence";

@@ -1,3 +1,4 @@
+import { sr2CreateOwnedItem, sr2DeleteOwnedItem, sr2IsOwnItemDrop } from "./inventory.js";
 import {
   sr2CreateDirtyFieldState,
   sr2MarkDirtyField,
@@ -6,7 +7,7 @@ import {
 } from "./actor-sheet-save-helpers.js";
 import { sr2QueueActorEdit, sr2SaveSheetFields } from "./document-writes.js";
 import { sr2AcceptDeckChange, sr2DeckChangeError } from "../rules/deck-limits.js";
-import { sr2AddProgram, sr2SaveProgram } from "./deck-actions.js";
+import { sr2SaveProgram } from "./deck-actions.js";
 import { sr2RepairDamage } from "./repairs.js";
 import {
   SR2_PERSONA_PROGRAMS,
@@ -115,63 +116,7 @@ export class SR2CyberdeckSheet extends ActorSheet {
     html.find(".item-create").click(this._onItemCreate.bind(this));
 
     // Delete Program
-    html.find(".item-delete").click(async (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-
-      try {
-        // Get item ID from button's data attribute or parent element
-        const button = $(ev.currentTarget);
-
-        // Try multiple ways to get the item ID
-        let itemId =
-          button.attr("data-item-id") ||
-          button.data("item-id") ||
-          button.data("itemId") ||
-          button.parents(".program-row, .item-row").attr("data-item-id") ||
-          button.parents(".program-row, .item-row").data("item-id") ||
-          button.parents(".program-row, .item-row").data("itemId");
-
-        console.log("SR2E | Delete program button clicked, itemId:", itemId);
-        console.log("SR2E | Button data attributes:", button.get(0).dataset);
-        console.log(
-          "SR2E | Available programs:",
-          this.actor.items
-            .filter((i) => i.type === "program")
-            .map((i) => ({ id: i.id, name: i.name })),
-        );
-
-        if (!itemId) {
-          console.warn("SR2E | No item ID found for delete operation");
-          ui.notifications.error("Could not find program to delete. Check console for details.");
-          return;
-        }
-
-        const item = this.actor.items.get(itemId);
-        if (item) {
-          // Confirm deletion
-          const confirmDelete =
-            game.settings.get("core", "noCanvas") || confirm(`Delete ${item.name}?`);
-
-          if (confirmDelete) {
-            await item.delete();
-            const row = button.parents(".program-row, .item, .item-row");
-            row.slideUp(200, () => this.render(false));
-            ui.notifications.info(`${item.name} deleted successfully.`);
-          }
-        } else {
-          console.warn(`SR2E | Program with ID ${itemId} not found in actor items`);
-          console.warn(
-            "SR2E | Available program IDs:",
-            this.actor.items.filter((i) => i.type === "program").map((i) => i.id),
-          );
-          ui.notifications.error(`Could not find program with ID: ${itemId}`);
-        }
-      } catch (error) {
-        console.error("SR2E | Error deleting program:", error);
-        ui.notifications.error("Failed to delete program. Check console for details.");
-      }
-    });
+    html.find(".item-delete").click((event) => sr2DeleteOwnedItem(this.actor, event));
 
     // Toggle program loaded/active status
     html.find(".program-toggle").click(this._onProgramToggle.bind(this));
@@ -217,51 +162,13 @@ export class SR2CyberdeckSheet extends ActorSheet {
   /**
    * Handle creating a new program
    */
-  async _onItemCreate(event) {
-    event.preventDefault();
-    event.stopPropagation();
-
-    if (this._creatingEmbeddedItem) return;
-
-    this._creatingEmbeddedItem = true;
-    const createButton = event.currentTarget;
-    createButton.setAttribute("aria-disabled", "true");
-    const header = event.currentTarget;
-    const type = header.dataset.type;
-    const data = foundry.utils.deepClone(header.dataset);
-    const typeLabel = type ? type.charAt(0).toUpperCase() + type.slice(1) : "Item";
-    const name = `New ${typeLabel}`;
-    const itemData = {
-      name: name,
-      type: type,
-      system: data,
-    };
-    delete itemData.system["type"];
-
-    try {
-      const created = await sr2AddProgram(this.actor, itemData);
-      if (created) await this.render(false);
-      return created;
-    } finally {
-      this._creatingEmbeddedItem = false;
-      createButton.removeAttribute("aria-disabled");
-    }
+  _onItemCreate(event) {
+    return sr2CreateOwnedItem(this, event);
   }
 
   /** @override */
   async _onDrop(event) {
-    const data = TextEditor.getDragEventData(event);
-
-    // Prevent dropping an owned item from this same actor onto this sheet, which creates duplicates.
-    if (data?.type === "Item") {
-      const uuid = data.uuid ?? data.data?.uuid;
-      if (uuid && this.actor?.uuid && uuid.startsWith(`${this.actor.uuid}.Item.`)) {
-        event.preventDefault();
-        event.stopPropagation();
-        return false;
-      }
-    }
-
+    if (sr2IsOwnItemDrop(this.actor, event)) return false;
     return super._onDrop(event);
   }
 

@@ -4,6 +4,7 @@ import {
   sr2Purchase,
   sr2UsesCreationFunds,
 } from "./actor/purchases.js";
+import { sr2SelectTotem } from "./actor/inventory.js";
 import { sr2AddProgram } from "./actor/deck-actions.js";
 import { sr2ProgramMemorySize } from "./rules/matrix-rigging.js";
 /**
@@ -470,14 +471,16 @@ export class SR2ItemBrowser extends Application {
     };
 
     try {
-      const created = documentType === "program"
+      const created = documentType === "totem"
+        ? await sr2SelectTotem(this.actor, newItemData)
+        : documentType === "program"
         ? await sr2AddProgram(this.actor, newItemData)
         : (await this.actor.createEmbeddedDocuments("Item", [newItemData]))?.[0];
       if (!created) {
-        if (notify) ui.notifications.error("The item was not added.");
+        if (notify) ui.notifications.error(documentType === "totem" ? "Check the selected totem on the Magic tab." : "The item was not added.");
         return null;
       }
-      if (notify) ui.notifications.info(`Added ${itemData.name} to ${this.actor.name}`);
+      if (notify) ui.notifications.info(documentType === "totem" ? `Selected ${itemData.name}.` : `Added ${itemData.name} to ${this.actor.name}`);
       return created;
     } catch (error) {
       console.error("Failed to add item:", error);

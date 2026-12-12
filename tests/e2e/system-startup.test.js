@@ -78,6 +78,21 @@ it("loads the real system entry point, opens the player and GM submenu and logs 
   try {
     await import("../../scripts/shadowrun2e.js");
     for (const initialize of once.init) await initialize();
+    const actorTypes = Actors.registerSheet.mock.calls.flatMap(([, , options]) => options.types);
+    expect(actorTypes.sort()).toEqual([
+      "character",
+      "contact",
+      "critter",
+      "cyberdeck",
+      "follower",
+      "ic",
+      "spirit",
+      "vehicle",
+    ]);
+    expect(Actors.registerSheet.mock.calls.every(([, , options]) => options.makeDefault)).toBe(
+      true,
+    );
+    expect(CONFIG.Actor.sheetClasses).toEqual({});
     expect(menus.auditLog.restricted).toBe(false);
     expect(menus.dataImport.restricted).toBe(true);
     expect(menus.characterImport.restricted).toBe(false);

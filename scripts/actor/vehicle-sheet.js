@@ -1,3 +1,4 @@
+import { sr2CreateOwnedItem, sr2DeleteOwnedItem, sr2IsOwnItemDrop } from "./inventory.js";
 import {
   sr2CreateDirtyFieldState,
   sr2MarkDirtyField,
@@ -153,61 +154,7 @@ export class SR2VehicleSheet extends ActorSheet {
     });
 
     // Delete Item
-    html.find(".item-delete").click(async (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-
-      try {
-        // Get item ID from button's data attribute or parent element
-        const button = $(ev.currentTarget);
-
-        // Try multiple ways to get the item ID
-        let itemId =
-          button.attr("data-item-id") ||
-          button.data("item-id") ||
-          button.data("itemId") ||
-          button.parents(".item-row").attr("data-item-id") ||
-          button.parents(".item-row").data("item-id") ||
-          button.parents(".item-row").data("itemId");
-
-        console.log("SR2E | Delete button clicked, itemId:", itemId);
-        console.log("SR2E | Button data attributes:", button.get(0).dataset);
-        console.log(
-          "SR2E | Available items:",
-          this.actor.items.map((i) => ({ id: i.id, name: i.name })),
-        );
-
-        if (!itemId) {
-          console.warn("SR2E | No item ID found for delete operation");
-          ui.notifications.error("Could not find item to delete. Check console for details.");
-          return;
-        }
-
-        const item = this.actor.items.get(itemId);
-        if (item) {
-          // Confirm deletion
-          const confirmDelete =
-            game.settings.get("core", "noCanvas") || confirm(`Delete ${item.name}?`);
-
-          if (confirmDelete) {
-            await item.delete();
-            const row = button.parents(".item-row");
-            row.slideUp(200, () => this.render(false));
-            ui.notifications.info(`${item.name} deleted successfully.`);
-          }
-        } else {
-          console.warn(`SR2E | Item with ID ${itemId} not found in actor items`);
-          console.warn(
-            "SR2E | Available item IDs:",
-            this.actor.items.map((i) => i.id),
-          );
-          ui.notifications.error(`Could not find item with ID: ${itemId}`);
-        }
-      } catch (error) {
-        console.error("SR2E | Error deleting item:", error);
-        ui.notifications.error("Failed to delete item. Check console for details.");
-      }
-    });
+    html.find(".item-delete").click((event) => sr2DeleteOwnedItem(this.actor, event));
 
     // Repair damage
     html.find(".repair-damage").click(this._onRepairDamage.bind(this));
@@ -219,52 +166,13 @@ export class SR2VehicleSheet extends ActorSheet {
   /**
    * Handle creating a new item
    */
-  async _onItemCreate(event) {
-    event.preventDefault();
-    event.stopPropagation();
-
-    if (this._creatingEmbeddedItem) return;
-
-    this._creatingEmbeddedItem = true;
-    const createButton = event.currentTarget;
-    createButton.setAttribute("aria-disabled", "true");
-    const header = event.currentTarget;
-    const type = header.dataset.type;
-    const data = foundry.utils.deepClone(header.dataset);
-    const typeLabel = type ? type.charAt(0).toUpperCase() + type.slice(1) : "Item";
-    const name = data.name || `New ${typeLabel}`;
-    const itemData = {
-      name: name,
-      type: type,
-      system: data,
-    };
-    delete itemData.system["type"];
-    delete itemData.system["name"];
-
-    try {
-      const [created] = await this.actor.createEmbeddedDocuments("Item", [itemData]);
-      await this.render(false);
-      return created;
-    } finally {
-      this._creatingEmbeddedItem = false;
-      createButton.removeAttribute("aria-disabled");
-    }
+  _onItemCreate(event) {
+    return sr2CreateOwnedItem(this, event);
   }
 
   /** @override */
   async _onDrop(event) {
-    const data = TextEditor.getDragEventData(event);
-
-    // Prevent dropping an owned item from this same actor onto this sheet, which creates duplicates.
-    if (data?.type === "Item") {
-      const uuid = data.uuid ?? data.data?.uuid;
-      if (uuid && this.actor?.uuid && uuid.startsWith(`${this.actor.uuid}.Item.`)) {
-        event.preventDefault();
-        event.stopPropagation();
-        return false;
-      }
-    }
-
+    if (sr2IsOwnItemDrop(this.actor, event)) return false;
     return super._onDrop(event);
   }
 

@@ -52,20 +52,7 @@ import { SR2AuditLog } from "./audit/viewer.js";
 import "./hotbar.js";
 import { sr2GetRacialAttributeBounds, sr2GetRacialTraits } from "./sr2-rules.js";
 
-function sr2InstallPoolAutoRefreshHooks() {
-  registerPoolAutoRefreshHooks();
-}
-
-/* -------------------------------------------- */
-/*  Foundry VTT Initialization                  */
-/* -------------------------------------------- */
-
 Hooks.once("init", async function () {
-  console.log("Shadowrun 2E | Initializing Shadowrun 2nd Edition System");
-
-  // Debug: Log that we're starting initialization
-  console.log("SR2E | Registering document classes...");
-
   // Assign custom classes and constants
   CONFIG.Actor.documentClass = SR2Actor;
   CONFIG.Actor.dataModels = SR2_ACTOR_DATA_MODELS;
@@ -92,132 +79,25 @@ Hooks.once("init", async function () {
     ic: "systems/shadowrun2e/icons/cyberdeck.png",
   };
 
-  // Register sheet application classes
-  console.log("SR2E | Unregistering core sheets...");
+  // Foundry owns the registry. Register each default once and preserve
+  // overrides registered by the world or by other modules.
   Actors.unregisterSheet("core", ActorSheet);
-
-  console.log("SR2E | Registering SR2ActorSheet...", SR2ActorSheet);
-  Actors.registerSheet("shadowrun2e", SR2ActorSheet, {
-    types: ["character", "contact", "follower"],
-    makeDefault: true,
-    label: "Shadowrun 2E Character Sheet",
-  });
-
-  console.log("SR2E | Registering SR2CyberdeckSheet...", SR2CyberdeckSheet);
-  Actors.registerSheet("shadowrun2e", SR2CyberdeckSheet, {
-    types: ["cyberdeck"],
-    makeDefault: true,
-    label: "Shadowrun 2E Cyberdeck Sheet",
-  });
-
-  console.log("SR2E | Registering SR2VehicleSheet...", SR2VehicleSheet);
-  Actors.registerSheet("shadowrun2e", SR2VehicleSheet, {
-    types: ["vehicle"],
-    makeDefault: true,
-    label: "Shadowrun 2E Vehicle Sheet",
-  });
-
-  console.log("SR2E | Registering SR2SpiritSheet...", SR2SpiritSheet);
-  Actors.registerSheet("shadowrun2e", SR2SpiritSheet, {
-    types: ["spirit", "critter"],
-    makeDefault: true,
-    label: "Shadowrun 2E Spirit Sheet",
-  });
-
-  console.log("SR2E | Registering SR2ICSheet...", SR2ICSheet);
-  Actors.registerSheet("shadowrun2e", SR2ICSheet, {
-    types: ["ic"],
-    makeDefault: true,
-    label: "Shadowrun 2E IC Sheet",
-  });
-
-  // Force set as default for character actors
-  if (!CONFIG.Actor.sheetClasses.character) {
-    CONFIG.Actor.sheetClasses.character = {};
+  for (const [sheet, types, name] of [
+    [SR2ActorSheet, ["character", "contact", "follower"], "Character"],
+    [SR2CyberdeckSheet, ["cyberdeck"], "Cyberdeck"],
+    [SR2VehicleSheet, ["vehicle"], "Vehicle"],
+    [SR2SpiritSheet, ["spirit", "critter"], "Spirit"],
+    [SR2ICSheet, ["ic"], "IC"],
+  ]) {
+    Actors.registerSheet("shadowrun2e", sheet, {
+      types, makeDefault: true, label: `Shadowrun 2E ${name} Sheet`,
+    });
   }
-  CONFIG.Actor.sheetClasses.character["shadowrun2e.SR2ActorSheet"] = {
-    id: "shadowrun2e.SR2ActorSheet",
-    cls: SR2ActorSheet,
-    default: true,
-  };
-
-  // Force set as default for contact actors
-  if (!CONFIG.Actor.sheetClasses.contact) {
-    CONFIG.Actor.sheetClasses.contact = {};
-  }
-  CONFIG.Actor.sheetClasses.contact["shadowrun2e.SR2ActorSheet"] = {
-    id: "shadowrun2e.SR2ActorSheet",
-    cls: SR2ActorSheet,
-    default: true,
-  };
-
-  // Force set as default for follower actors
-  if (!CONFIG.Actor.sheetClasses.follower) {
-    CONFIG.Actor.sheetClasses.follower = {};
-  }
-  CONFIG.Actor.sheetClasses.follower["shadowrun2e.SR2ActorSheet"] = {
-    id: "shadowrun2e.SR2ActorSheet",
-    cls: SR2ActorSheet,
-    default: true,
-  };
-
-  // Force set as default for cyberdeck actors
-  if (!CONFIG.Actor.sheetClasses.cyberdeck) {
-    CONFIG.Actor.sheetClasses.cyberdeck = {};
-  }
-  CONFIG.Actor.sheetClasses.cyberdeck["shadowrun2e.SR2CyberdeckSheet"] = {
-    id: "shadowrun2e.SR2CyberdeckSheet",
-    cls: SR2CyberdeckSheet,
-    default: true,
-  };
-
-  // Force set as default for vehicle actors
-  if (!CONFIG.Actor.sheetClasses.vehicle) {
-    CONFIG.Actor.sheetClasses.vehicle = {};
-  }
-  CONFIG.Actor.sheetClasses.vehicle["shadowrun2e.SR2VehicleSheet"] = {
-    id: "shadowrun2e.SR2VehicleSheet",
-    cls: SR2VehicleSheet,
-    default: true,
-  };
-
-  // Force set as default for spirit actors
-  if (!CONFIG.Actor.sheetClasses.spirit) {
-    CONFIG.Actor.sheetClasses.spirit = {};
-  }
-  CONFIG.Actor.sheetClasses.spirit["shadowrun2e.SR2SpiritSheet"] = {
-    id: "shadowrun2e.SR2SpiritSheet",
-    cls: SR2SpiritSheet,
-    default: true,
-  };
-
-  // Force set as default for critter actors
-  if (!CONFIG.Actor.sheetClasses.critter) {
-    CONFIG.Actor.sheetClasses.critter = {};
-  }
-  CONFIG.Actor.sheetClasses.critter["shadowrun2e.SR2SpiritSheet"] = {
-    id: "shadowrun2e.SR2SpiritSheet",
-    cls: SR2SpiritSheet,
-    default: true,
-  };
-
-  // Force set as default for IC actors
-  if (!CONFIG.Actor.sheetClasses.ic) {
-    CONFIG.Actor.sheetClasses.ic = {};
-  }
-  CONFIG.Actor.sheetClasses.ic["shadowrun2e.SR2ICSheet"] = {
-    id: "shadowrun2e.SR2ICSheet",
-    cls: SR2ICSheet,
-    default: true,
-  };
-
   Items.unregisterSheet("core", ItemSheet);
   Items.registerSheet("shadowrun2e", SR2ItemSheet, {
     makeDefault: true,
     label: "Shadowrun 2E Item Sheet",
   });
-
-  console.log("SR2E | Sheet registration completed");
 
   // Register system settings
   registerSystemSettings();
@@ -232,7 +112,7 @@ Hooks.once("init", async function () {
   registerHandlebarsHelpers();
 
   // SR2 rules: dice pools refresh at the start of the acting character's turn.
-  sr2InstallPoolAutoRefreshHooks();
+  registerPoolAutoRefreshHooks();
 
   // Token quick actions popup
   initializeQuickActions();
@@ -920,7 +800,6 @@ function registerHandlebarsHelpers() {
     return defaultValue;
   });
 
-  console.log("SR2E | Registered safeNumber Handlebars helper");
 }
 
 /* -------------------------------------------- */

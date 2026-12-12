@@ -223,6 +223,19 @@ export function registerActorRuleHooks({ syncFreeLanguageSkills } = {}) {
   });
 
   Hooks.on("updateActor", async function (actor, changes, options, userId) {
+    // Emit once per actual health change, independent of sheet render timing.
+    if (changes.system?.health || Object.keys(changes).some(path => path.startsWith("system.health."))) {
+      const state = {
+        actorId: actor.id, actorUuid: actor.uuid,
+        physicalDamage: actor.system?.health?.physical?.value ?? 0,
+        stunDamage: actor.system?.health?.stun?.value ?? 0,
+        timestamp: Date.now(),
+      };
+      Hooks.callAll?.("sr2e.combatStateChanged", state);
+      for (const app of Object.values(actor.apps ?? {})) {
+        if (app.rendered) app.element?.trigger?.("combatStateChanged", state);
+      }
+    }
     if (options?.sr2SyncingLanguages) return;
     if (!sr2IsSameUser(userId)) return;
     if (!SR2_CHARACTER_LIKE_TYPES.includes(actor.type)) return;

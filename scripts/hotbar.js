@@ -7,6 +7,8 @@ import {
   sr2GetDefaultActionTypeForItem,
 } from "./actions/item-actions.js";
 
+import { sr2LogDebug } from "./utils/logger.js";
+
 async function resolveItem(uuid) {
   if (!uuid) return null;
   try {
@@ -146,7 +148,7 @@ window.executeSR2Macro = async function (actorId, itemId, actionType = "default"
     return;
   }
 
-  console.log(`SR2E | Executing macro for ${item.name} (${item.type}) - Action: ${actionType}`);
+  sr2LogDebug("Executing item macro", { type: item.type, actionType });
 
   const result = await sr2ExecuteActorItemAction(
     actor,

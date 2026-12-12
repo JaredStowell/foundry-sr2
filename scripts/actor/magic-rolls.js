@@ -5,14 +5,7 @@ import { sr2ActionFlags } from "../audit/messages.js";
 import { sr2AuditIssue } from "../audit/history.js";
 import { sr2ApplyMessageMode } from "../utils/chat-mode.js";
 
-export function sr2MagicText(text) {
-  return String(text ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
+import { sr2EscapeHtml } from "../utils/html.js";
 
 export function sr2WoundSelector(level) {
   const labels = { L: "Light", M: "Moderate", S: "Serious", D: "Deadly" };
@@ -106,8 +99,8 @@ export async function sr2PostMagicResult(actor, { title, name, target, effect, d
         flags: sr2ActionFlags(actor, label, outcome),
         user: game.user.id,
         speaker: ChatMessage.getSpeaker({ actor }),
-        content: `<div class="sr2-combat-resolution"><h3>${sr2MagicText(title)}</h3>${fields
-          .map(([key, value]) => `<p><strong>${key}:</strong> ${sr2MagicText(value)}</p>`)
+        content: `<div class="sr2-combat-resolution"><h3>${sr2EscapeHtml(title)}</h3>${fields
+          .map(([key, value]) => `<p><strong>${key}:</strong> ${sr2EscapeHtml(value)}</p>`)
           .join("")}</div>`,
       }),
     );
@@ -121,5 +114,5 @@ export async function sr2PostMagicResult(actor, { title, name, target, effect, d
     "Resolution card unconfirmed",
     "Check the result and condition tracks before retrying.",
   );
-  ui.notifications.warn(`Action rolled. Check the condition tracks. Drain ${sr2MagicText(drain)}`);
+  ui.notifications.warn(`Action rolled. Check the condition tracks. Drain ${sr2EscapeHtml(drain)}`);
 }
