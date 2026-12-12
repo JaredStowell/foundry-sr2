@@ -5,12 +5,13 @@ import {
   sr2TrackFormEdits,
 } from "./actor-sheet-save-helpers.js";
 import { sr2QueueActorEdit, sr2SaveSheetFields } from "./document-writes.js";
+import { sr2AcceptDeckChange, sr2DeckChangeError } from "../rules/deck-limits.js";
+import { sr2AddProgram, sr2SaveProgram } from "./deck-actions.js";
 import { sr2RepairDamage } from "./repairs.js";
 import {
   SR2_PERSONA_PROGRAMS,
   sr2PersonaPatch,
   sr2ProgramMemorySize,
-  sr2ProgramPatch,
 } from "../rules/matrix-rigging.js";
 
 /**
@@ -96,7 +97,10 @@ export class SR2CyberdeckSheet extends ActorSheet {
     context.personaProgramMax = maxTotal;
     context.personaProgramTotal = total;
     context.personaProgramRemaining = Math.max(0, maxTotal - total);
-    context.personaProgramOver = total > maxTotal;
+    context.personaProgramOver =
+      total > maxTotal || keys.some((key) => !(personaPrograms[key] >= 1));
+    context.invalidMpcp = mpcp < 2;
+    context.overCapacity = context.memoryAvailable < 0 || context.storageAvailable < 0;
   }
 
   /** @override */
@@ -190,15 +194,17 @@ export class SR2CyberdeckSheet extends ActorSheet {
       let confirmed = true;
       for (const [id, edits] of Object.entries(itemUpdates)) {
         const program = this.actor.items.get(id);
-        const updates = sr2ProgramPatch(program?.system ?? {}, edits);
-        if (await sr2SaveSheetFields(this.actor, program, updates)) acknowledge(id);
+        if (await sr2SaveProgram(this.actor, program, edits)) acknowledge(id);
         else confirmed = false;
       }
-      const { patch, clamped } = sr2PersonaPatch(this.actor.system, actorUpdates);
+      const { patch, clamped, error } = sr2PersonaPatch(this.actor.system, actorUpdates);
+      if (!sr2AcceptDeckChange(error || sr2DeckChangeError(this.actor, { patch }))) return false;
       if (await sr2SaveSheetFields(this.actor, this.actor, patch)) {
         acknowledge();
         if (clamped) {
-          ui.notifications.warn("Persona allocations were limited to 3 × MPCP.");
+          ui.notifications.warn(
+            "Persona ratings require at least 1 each and at most 3 × MPCP in total.",
+          );
           // A clamped value can be identical to the saved value. Foundry will
           // otherwise skip the render and leave the rejected input visible.
           this.render(false);
@@ -233,8 +239,8 @@ export class SR2CyberdeckSheet extends ActorSheet {
     delete itemData.system["type"];
 
     try {
-      const [created] = await this.actor.createEmbeddedDocuments("Item", [itemData]);
-      await this.render(false);
+      const created = await sr2AddProgram(this.actor, itemData);
+      if (created) await this.render(false);
       return created;
     } finally {
       this._creatingEmbeddedItem = false;
@@ -282,7 +288,7 @@ export class SR2CyberdeckSheet extends ActorSheet {
         patch["system.isActive"] = !program.system.isActive;
       } else return;
 
-      if (await sr2SaveSheetFields(this.actor, program, patch)) this.render(false);
+      if (await sr2SaveProgram(this.actor, program, patch)) this.render(false);
     });
   }
 

@@ -497,12 +497,12 @@
       "operatorId": "",
       "name": "",
       "model": "",
-      "persona": 1,
+      "persona": 2,
       "personaPrograms": {
-        "body": 0,
-        "evasion": 0,
-        "masking": 0,
-        "sensors": 0
+        "body": 1,
+        "evasion": 1,
+        "masking": 1,
+        "sensors": 1
       },
       "hardening": 0,
       "memory": {

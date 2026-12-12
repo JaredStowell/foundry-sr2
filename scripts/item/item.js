@@ -3,6 +3,7 @@
  */
 import { sr2ActionFlags } from "../audit/messages.js";
 import { sr2ApplyMessageMode } from "../utils/chat-mode.js";
+import { sr2AcceptDeckChange, sr2DeckChangeError } from "../rules/deck-limits.js";
 import { sr2ProgramMemorySize } from "../rules/matrix-rigging.js";
 
 function sr2EscapeHtml(value) {
@@ -23,8 +24,19 @@ function sr2EscapeHtml(value) {
 
 export class SR2Item extends Item {
   /** @override */
-  prepareData() {
-    super.prepareData();
+  static async _preCreateOperation(documents, operation, user) {
+    if ((await super._preCreateOperation?.(documents, operation, user)) === false) return false;
+    const deck = operation.parent ?? documents[0]?.parent;
+    if (deck?.type !== "cyberdeck" || operation.sr2CharacterImport) return;
+    if (!sr2AcceptDeckChange(sr2DeckChangeError(deck, { additions: documents }))) return false;
+  }
+
+  /** @override */
+  static async _preUpdateOperation(documents, operation, user) {
+    if ((await super._preUpdateOperation?.(documents, operation, user)) === false) return false;
+    const deck = operation.parent ?? documents[0]?.parent;
+    if (deck?.type !== "cyberdeck") return;
+    if (!sr2AcceptDeckChange(sr2DeckChangeError(deck, { edits: operation.updates }))) return false;
   }
 
   /** @override */

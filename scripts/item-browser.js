@@ -4,6 +4,7 @@ import {
   sr2Purchase,
   sr2UsesCreationFunds,
 } from "./actor/purchases.js";
+import { sr2AddProgram } from "./actor/deck-actions.js";
 import { sr2ProgramMemorySize } from "./rules/matrix-rigging.js";
 /**
  * Item Browser for Shadowrun 2E
@@ -469,13 +470,15 @@ export class SR2ItemBrowser extends Application {
     };
 
     try {
-      const createdItems = await this.actor.createEmbeddedDocuments("Item", [newItemData]);
-      if (!createdItems?.[0]) {
+      const created = documentType === "program"
+        ? await sr2AddProgram(this.actor, newItemData)
+        : (await this.actor.createEmbeddedDocuments("Item", [newItemData]))?.[0];
+      if (!created) {
         if (notify) ui.notifications.error("The item was not added.");
         return null;
       }
       if (notify) ui.notifications.info(`Added ${itemData.name} to ${this.actor.name}`);
-      return createdItems[0];
+      return created;
     } catch (error) {
       console.error("Failed to add item:", error);
       if (notify) ui.notifications.error("Failed to add item to character");

@@ -133,8 +133,128 @@ describe("deck, item editor and prepared data", () => {
     expect(actor.update).toHaveBeenCalledWith({ "system.personaPrograms.body": 3 });
     expect(sheet.render).toHaveBeenCalledWith(false);
     await sheet._updateObject(change("system.persona"), { "system.persona": 2 });
-    expect(actor.system.personaPrograms).toEqual({ body: 3, evasion: 3, masking: 0, sensors: 0 });
+    expect(actor.system.personaPrograms).toEqual({ body: 3, evasion: 1, masking: 1, sensors: 1 });
     expect(sheet.getData().personaProgramTotal).toBe(6);
+  });
+  it.each(["body", "evasion", "masking", "sensors"])(
+    "reserves one point in every slot while %s changes",
+    async (key) => {
+      const { actor, sheet } = setup();
+      actor.system.persona = 2;
+      actor.system.personaPrograms = { body: 0, evasion: 1, masking: 1, sensors: 1 };
+      expect(sheet.getData().personaProgramOver).toBe(true);
+      expect(actor.update).not.toHaveBeenCalled();
+      const path = `system.personaPrograms.${key}`;
+      await sheet._updateObject(change(path), { [path]: 9 });
+      expect(actor.system.personaPrograms[key]).toBe(3);
+      expect(Object.values(actor.system.personaPrograms).sort()).toEqual([1, 1, 1, 3]);
+      await sheet._updateObject(change(path), { [path]: 0 });
+      expect(actor.system.personaPrograms[key]).toBe(1);
+      expect(sheet.getData().personaProgramOver).toBe(false);
+    },
+  );
+  it("rejects impossible MPCP but allows an old deck to be repaired", async () => {
+    const { actor, sheet } = setup();
+    expect(await sheet._updateObject(change("system.persona"), { "system.persona": 1 })).toBe(
+      false,
+    );
+    expect(actor.update).not.toHaveBeenCalled();
+    expect(await actor._preUpdate({ system: { persona: 1 } }, {}, {})).toBe(false);
+    actor.system.persona = 1;
+    expect(sheet.getData().invalidMpcp).toBe(true);
+    expect(await sheet._updateObject(change("system.persona"), { "system.persona": 2 })).toBe(true);
+    expect(sheet.getData().invalidMpcp).toBe(false);
+  });
+  it("checks projected active and storage memory from every editor and permits exact fits", async () => {
+    const { actor, program, sheet, editor } = setup();
+    const toggle = (toggle) => sheet._onProgramToggle(click({ programId: "p", toggle }));
+    program.system.isLoaded = false;
+    actor.system.memory.total = 10;
+    await toggle("loaded");
+    expect(program.system.isLoaded).toBe(false);
+    expect(program.update).not.toHaveBeenCalled();
+    expect(ui.notifications.warn).toHaveBeenCalledWith(expect.stringContaining("18 Mp"));
+    actor.system.memory.total = 18;
+    await toggle("loaded");
+    await toggle("active");
+    expect(program.system.isActive).toBe(true);
+    expect(sheet.getData().memoryAvailable).toBe(0);
+    expect(
+      await sheet._updateObject(change("items.p.system.rating"), { "items.p.system.rating": 4 }),
+    ).toBe(false);
+    expect(
+      await editor._updateObject(change("system.multiplier"), { "system.multiplier": 3 }),
+    ).toBe(false);
+    expect(
+      await sheet._updateObject(change("system.memory.total"), { "system.memory.total": 17 }),
+    ).toBe(false);
+    expect(actor.system.memory.total).toBe(18);
+    expect(program.system.rating).toBe(3);
+    expect(program.system.multiplier).toBe(2);
+    await toggle("loaded");
+    actor.system.storage.total = 18;
+    expect(await editor._updateObject(change("system.rating"), { "system.rating": 4 })).toBe(false);
+    expect(await actor._preUpdate({ "system.storage.total": 17 }, {}, {})).toBe(false);
+    expect(program.system.isActive).toBe(false);
+  });
+  it("keeps a single loaded copy even across rating differences and queued toggles", async () => {
+    const { actor, program, sheet } = setup();
+    program.name = " Analyze  ";
+    program.system.isLoaded = false;
+    const other = prepare({
+      id: "q",
+      name: "analyze",
+      parent: actor,
+      type: "program",
+      system: { rating: 1, multiplier: 1, isLoaded: false },
+    });
+    actor.items.push(other);
+    const toggle = (programId) => sheet._onProgramToggle(click({ programId, toggle: "loaded" }));
+    await Promise.all([toggle("p"), toggle("q")]);
+    expect(program.system.isLoaded).toBe(true);
+    expect(other.system.isLoaded).toBe(false);
+    await toggle("p");
+    await toggle("q");
+    expect(other.system.isLoaded).toBe(true);
+  });
+  it("allows recovery on an over-capacity legacy deck but no new activation", async () => {
+    const { actor, program, sheet, editor } = setup();
+    actor.system.memory.total = 6;
+    actor.system.storage.total = 7;
+    expect(sheet.getData().overCapacity).toBe(true);
+    await sheet._onProgramToggle(click({ programId: "p", toggle: "active" }));
+    expect(program.system.isActive).toBe(false);
+    expect(await editor._updateObject(change("system.rating"), { "system.rating": 2 })).toBe(true);
+    expect(await editor._updateObject(change("system.rating"), { "system.rating": 1 })).toBe(true);
+    expect(sheet.getData().overCapacity).toBe(false);
+  });
+  it("checks a Foundry program batch as a unit, including drops and direct document edits", async () => {
+    const { actor, program } = setup();
+    program.name = "Analyze";
+    const additions = ["Read", "Search"].map((name, i) => ({
+      id: `a${i}`,
+      name,
+      type: "program",
+      system: { rating: 2, isLoaded: true, multiplier: 2 },
+    }));
+    const options = { parent: actor };
+    actor.system.storage.total = 30;
+    expect(await SR2Item._preCreateOperation(additions, options, {})).toBe(false);
+    actor.system.storage.total = 34;
+    expect(await SR2Item._preCreateOperation(additions, options, {})).not.toBe(false);
+    actor.items.push(...additions);
+    actor.system.memory.total = 34;
+    const update = (updates) =>
+      SR2Item._preUpdateOperation(actor.items, { ...options, updates }, {});
+    expect(await update([{ _id: "a0", system: { rating: 3 } }])).toBe(false);
+    expect(await update([{ _id: "a0", name: "ANALYZE" }])).toBe(false);
+    expect(
+      await update([
+        { _id: "p", "system.rating": 2 },
+        { _id: "a0", system: { rating: 3 } },
+      ]),
+    ).not.toBe(false);
+    expect(await update([{ _id: "p", system: { isLoaded: false, isActive: true } }])).toBe(false);
   });
   it("checks load state in the queue and clears active and used memory when unloading", async () => {
     const { actor, program, sheet } = setup();

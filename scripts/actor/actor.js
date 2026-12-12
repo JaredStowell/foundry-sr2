@@ -15,19 +15,16 @@ import {
   sr2ParseAugmentationModifierString,
 } from "../rules/augmentation-effects.js";
 import { sr2GetInitiativeTerms } from "../rules/initiative.js";
+import { sr2AcceptDeckChange, sr2DeckActorError } from "../rules/deck-limits.js";
 import { sr2ProgramUsage } from "../rules/matrix-rigging.js";
 import { sr2RollFlags } from "../audit/messages.js";
 import { sr2ApplyMessageMode } from "../utils/chat-mode.js";
 
 export class SR2Actor extends Actor {
   /** @override */
-  prepareData() {
-    super.prepareData();
-  }
-
-  /** @override */
-  prepareBaseData() {
-    // Data modifications in this step occur before processing derived data
+  async _preUpdate(changes, operation, user) {
+    if ((await super._preUpdate?.(changes, operation, user)) === false) return false;
+    if (!sr2AcceptDeckChange(sr2DeckActorError(this, changes))) return false;
   }
 
   /** @override */

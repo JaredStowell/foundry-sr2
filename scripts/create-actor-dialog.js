@@ -772,7 +772,7 @@ export function sr2EnhanceActorCreateDialog(app, html) {
           return;
         }
 
-        cyberdeckSection.find('input[data-sr2-field="system.persona"]').val(deck.Persona ?? 1);
+        cyberdeckSection.find('input[data-sr2-field="system.persona"]').val(deck.Persona ?? 2);
         cyberdeckSection.find('input[data-sr2-field="system.hardening"]').val(deck.Hardening ?? 0);
         cyberdeckSection
           .find('input[data-sr2-field="system.memory.total"]')

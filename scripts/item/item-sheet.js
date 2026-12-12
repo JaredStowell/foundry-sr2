@@ -14,7 +14,8 @@ import {
   sr2TrackFormEdits,
 } from "../actor/actor-sheet-save-helpers.js";
 import { sr2QueueActorEdit, sr2SaveSheetFields } from "../actor/document-writes.js";
-import { sr2ProgramMemorySize, sr2ProgramPatch } from "../rules/matrix-rigging.js";
+import { sr2SaveProgram } from "../actor/deck-actions.js";
+import { sr2ProgramMemorySize } from "../rules/matrix-rigging.js";
 
 export class SR2ItemSheet extends ItemSheet {
   _dirtyFields = sr2CreateDirtyFieldState();
@@ -94,7 +95,8 @@ export class SR2ItemSheet extends ItemSheet {
 
     context.system = itemData.system;
     context.flags = itemData.flags;
-    if (itemData.type === "program") context.system.memorySize = sr2ProgramMemorySize(context.system);
+    if (itemData.type === "program")
+      context.system.memorySize = sr2ProgramMemorySize(context.system);
     if (itemData.type === "skill") {
       context.skillRatings = sr2ReadSkillRatings(context.system);
       context.allocationMax = sr2HasCreationLimits(actor?.system) ? 6 : 99;
@@ -135,8 +137,10 @@ export class SR2ItemSheet extends ItemSheet {
           ),
         );
       }
-      const updates = item.type === "program" ? sr2ProgramPatch(item.system, patch) : patch;
-      const saved = await sr2SaveSheetFields(owner, item, updates);
+      const saved =
+        item.type === "program"
+          ? await sr2SaveProgram(owner, item, patch)
+          : await sr2SaveSheetFields(owner, item, patch);
       if (saved) acknowledge();
       return saved;
     });

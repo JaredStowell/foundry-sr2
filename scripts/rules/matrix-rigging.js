@@ -24,6 +24,7 @@ export function sr2ProgramUsage(items) {
 export function sr2ProgramPatch(system, edits) {
   const patch = { ...edits };
   delete patch["system.memorySize"];
+  if (patch["system.isLoaded"] === false) patch["system.isActive"] = false;
   const rating = "system.rating";
   const multiplier = "system.multiplier";
   if (Object.hasOwn(patch, rating) || Object.hasOwn(patch, multiplier)) {
@@ -40,31 +41,32 @@ export function sr2ProgramPatch(system, edits) {
 
 export const SR2_PERSONA_PROGRAMS = ["body", "evasion", "masking", "sensors"];
 
-// Preserve the other allocations when changing one program. If the MPCP
-// itself is lowered, retain the sheet's existing trim order, sensors first.
+// One point is reserved in every slot. Preserve unedited allocations first,
+// then allocate in display order so a smaller MPCP trims Sensors first.
 export function sr2PersonaPatch(system, edits) {
   const patch = { ...edits };
   const mpcp = "system.persona";
   const changingMpcp = Object.hasOwn(patch, mpcp);
-  const maximum = Math.max(1, parseInt(changingMpcp ? patch[mpcp] : system.persona, 10) || 1);
-  if (changingMpcp) patch[mpcp] = maximum;
-  let remaining = maximum * 3;
-  let clamped = false;
   const slots = SR2_PERSONA_PROGRAMS.map((key) => {
     const path = `system.personaPrograms.${key}`;
     const edited = Object.hasOwn(patch, path);
     const value = edited ? patch[path] : system.personaPrograms?.[key];
-    return { path, edited, value: Math.max(0, parseInt(value, 10) || 0) };
+    return { path, edited, value: Number(value) || 0 };
   });
-  if (!changingMpcp) {
-    for (const slot of slots) if (!slot.edited) remaining -= slot.value;
+  if (!changingMpcp && !slots.some((s) => s.edited)) return { patch, clamped: false };
+  const maximum = Number(changingMpcp ? patch[mpcp] : system.persona);
+  if (!Number.isSafeInteger(maximum) || maximum < 2) {
+    return { patch, error: "Set MPCP to at least 2 to fit four persona ratings of 1 or more." };
   }
+  if (changingMpcp) patch[mpcp] = maximum;
+  else slots.sort((a, b) => Number(a.edited) - Number(b.edited));
+  let spare = maximum * 3 - slots.length;
+  let clamped = false;
   for (const { path, edited, value } of slots) {
-    if (!changingMpcp && !edited) continue;
-    const allowed = Math.min(Math.max(0, remaining), value);
+    const allowed = Math.min(spare + 1, Math.max(1, Math.trunc(value)));
     if (edited || allowed !== value) patch[path] = allowed;
     if (allowed !== value) clamped = true;
-    remaining -= allowed;
+    spare -= allowed - 1;
   }
   return { patch, clamped };
 }

@@ -51,7 +51,7 @@
           <div class="sr2-sheet-field-grid">
             <div class="sr2-sheet-field">
               <label>MPCP</label>
-              <input type="number" name="system.persona" value="{{system.persona}}" data-dtype="Number" min="1" max="10"/>
+              <input type="number" name="system.persona" value="{{system.persona}}" data-dtype="Number" min="2" max="10"/>
             </div>
             <div class="sr2-sheet-field">
               <label>Hardening</label>
@@ -74,22 +74,27 @@
 
         <section class="sr2-sheet-panel">
           <h3>Persona Programs</h3>
+          {{#if invalidMpcp}}
+            <p role="alert">Set MPCP to at least 2 before allocating persona ratings.</p>
+          {{else if personaProgramOver}}
+            <p role="alert">Each rating needs at least 1. Spend at most 3 × MPCP in total.</p>
+          {{/if}}
           <div class="sr2-sheet-field-grid">
             <div class="sr2-sheet-field">
               <label>Body</label>
-              <input type="number" name="system.personaPrograms.body" value="{{system.personaPrograms.body}}" data-dtype="Number" min="0"/>
+              <input type="number" name="system.personaPrograms.body" value="{{system.personaPrograms.body}}" data-dtype="Number" min="1"/>
             </div>
             <div class="sr2-sheet-field">
               <label>Evasion</label>
-              <input type="number" name="system.personaPrograms.evasion" value="{{system.personaPrograms.evasion}}" data-dtype="Number" min="0"/>
+              <input type="number" name="system.personaPrograms.evasion" value="{{system.personaPrograms.evasion}}" data-dtype="Number" min="1"/>
             </div>
             <div class="sr2-sheet-field">
               <label>Masking</label>
-              <input type="number" name="system.personaPrograms.masking" value="{{system.personaPrograms.masking}}" data-dtype="Number" min="0"/>
+              <input type="number" name="system.personaPrograms.masking" value="{{system.personaPrograms.masking}}" data-dtype="Number" min="1"/>
             </div>
             <div class="sr2-sheet-field">
               <label>Sensors</label>
-              <input type="number" name="system.personaPrograms.sensors" value="{{system.personaPrograms.sensors}}" data-dtype="Number" min="0"/>
+              <input type="number" name="system.personaPrograms.sensors" value="{{system.personaPrograms.sensors}}" data-dtype="Number" min="1"/>
             </div>
             <div class="sr2-sheet-field sr2-sheet-field--full">
               <label>Total Allocation</label>
@@ -102,6 +107,7 @@
 
         <section class="sr2-sheet-panel">
           <h3>Memory & Storage</h3>
+          {{#if overCapacity}}<p role="alert">Deck over capacity. Unload a program, free storage or increase capacity.</p>{{/if}}
           <div class="sr2-sheet-field-grid">
             <div class="sr2-sheet-field">
               <label>Active Memory Total</label>
