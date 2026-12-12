@@ -41,7 +41,10 @@ function sourceMismatch(document, requested) {
   const source = document._source;
   if (!source?.system) return null;
   for (const [key, expected] of requested) {
-    if (!key.startsWith("system.") || !(Number.isFinite(expected) || typeof expected === "boolean"))
+    if (
+      !(key.startsWith("system.") || key.startsWith("flags.shadowrun2e.focusSpent.")) ||
+      !(Number.isFinite(expected) || typeof expected === "boolean")
+    )
       continue;
     const actual = foundry.utils.getProperty(source, key);
     if (actual === expected) continue;

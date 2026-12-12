@@ -1,3 +1,5 @@
+import { sr2MagicActionError } from "../rules/spellcasting.js";
+
 export function sr2GetDefaultActionTypeForItem(itemType) {
   switch (String(itemType || "")) {
     case "weapon":
@@ -75,6 +77,17 @@ export async function sr2ExecuteActorItemAction(actor, item, actionType = "defau
 
   const normalizedAction =
     actionType === "default" ? sr2GetDefaultActionTypeForItem(item.type) : String(actionType || "");
+  const skill = String(item.system?.baseSkill ?? "")
+    .trim()
+    .toLowerCase();
+  const magic =
+    item.type === "spell"
+      ? "cast"
+      : item.type === "skill" && ["sorcery", "conjuring"].includes(skill)
+        ? skill
+        : "";
+  const error = magic && sr2MagicActionError(actor, magic);
+  if (error) return { ok: false, reason: "restricted-magic", error };
   const handlers = sr2GetActionHandlers(actor, options.handlers);
 
   switch (item.type) {

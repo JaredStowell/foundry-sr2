@@ -1,3 +1,4 @@
+import { sr2MagicActionError } from "../rules/spellcasting.js";
 import {
   sr2HasCreationLimits,
   sr2ReadSkillRatings,
@@ -42,12 +43,15 @@ export function sr2PrepareSkillRoll({
   const baseSkillName = resolvedSkill.system?.baseSkill || "";
   const magicRating = Number(actor?.system?.attributes?.magic?.value) || 0;
 
-  if ((baseSkillName === "Sorcery" || baseSkillName === "Conjuring") && magicRating <= 0) {
-    return {
-      ok: false,
-      reason: "missing-magic",
-      error: "Sorcery and Conjuring require a Magic rating.",
-    };
+  if (/^(sorcery|conjuring)$/i.test(baseSkillName.trim())) {
+    const error = sr2MagicActionError(actor, baseSkillName.trim().toLowerCase());
+    if (error || magicRating <= 0) {
+      return {
+        ok: false,
+        reason: magicRating <= 0 ? "missing-magic" : "restricted-magic",
+        error: error || "Sorcery and Conjuring require a Magic rating.",
+      };
+    }
   }
 
   let skillRating = 0;

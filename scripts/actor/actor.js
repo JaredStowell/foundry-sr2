@@ -325,7 +325,9 @@ export class SR2Actor extends Actor {
       (i) =>
         ((i.type === "cyberware" || i.type === "bioware") && i.system.installed) ||
         (i.type === "adeptpower" &&
-          !(this.system.magic?.physicalAdept && this.system.attributes?.magic?.value === 0)),
+          this.system.magic?.physicalAdept &&
+          this.system.attributes?.magic?.value > 0 &&
+          (!i.system.hasLevels || Number(i.system.currentLevel ?? 1) > 0)),
     );
 
     // Parse modifiers from each augmentation

@@ -1,3 +1,4 @@
+import { sr2FocusPath, sr2FocusRefreshPatch, sr2LiveFocusPool } from "./focus-pools.js";
 import { sr2ActorPools, sr2RefreshActionPools } from "../pools.js";
 import { sr2AuditIssue } from "../audit/history.js";
 import {
@@ -25,8 +26,10 @@ export function sr2BindRollPools(html, actor, pools, caps) {
     const balances = sr2ActorPools(actor);
     const adjusted = [];
     for (const pool of pools) {
-      if (!pool.isActorPool) continue;
-      const live = balances.find((p) => p.key === pool.key);
+      if (!pool.isActorPool && !pool.focusId) continue;
+      const live = pool.focusId
+        ? sr2LiveFocusPool(actor, pool)
+        : balances.find((p) => p.key === pool.key);
       Object.assign(pool, live ?? { current: 0, max: 0 });
       const { check, input } = controls(html, pool.key);
       const max = sr2RollPoolLimit(pool, caps);
@@ -52,9 +55,9 @@ export function sr2BindRollPools(html, actor, pools, caps) {
   html.find(".sr2-refill-action-pools").on("click", async (event) => {
     const button = $(event.currentTarget).prop("disabled", true);
     const saved = await sr2RefreshActionPools(actor, { sr2ManualRefresh: true });
-    const full = sr2ActorPools(actor).every(
-      (pool) => pool.key === "karma" || pool.current === pool.max,
-    );
+    const full =
+      !Object.keys(sr2FocusRefreshPatch(actor)).length &&
+      sr2ActorPools(actor).every((pool) => pool.key === "karma" || pool.current === pool.max);
     updateControls();
     button.prop("disabled", false);
     html
@@ -107,11 +110,16 @@ export async function sr2RollWithPools(html, actor, pools, caps, roll) {
     const changes = {};
     let totalPoolDice = 0;
     for (const { pool, requested } of requests) {
-      const source = pool.isActorPool ? balances.find((entry) => entry.key === pool.key) : pool;
+      const source = pool.focusId
+        ? sr2LiveFocusPool(actor, pool)
+        : pool.isActorPool
+          ? balances.find((entry) => entry.key === pool.key)
+          : pool;
       const dice = source ? Math.min(requested, sr2RollPoolLimit(source, caps)) : 0;
       if (dice !== requested) adjustments.push(`${pool.name} requested ${requested}, used ${dice}`);
       if (!dice) continue;
       if (source.isActorPool) changes[`system.pools.${source.key}.current`] = source.current - dice;
+      if (source.focusId) changes[sr2FocusPath(source.focusId)] = source.spent + dice;
       poolsUsed.push({ pool: source, dice });
       totalPoolDice += dice;
     }
@@ -127,7 +135,7 @@ export async function sr2RollWithPools(html, actor, pools, caps, roll) {
       return { ...result, poolsUsed };
     } catch (error) {
       console.error("SR2E | Roll failed", error);
-      const tracked = poolsUsed.filter(({ pool }) => pool.isActorPool);
+      const tracked = poolsUsed.filter(({ pool }) => pool.isActorPool || pool.focusId);
       let message = "Roll failed. No tracked dice were spent.";
       if (tracked.length) {
         const refunded = await refundFailedRoll(actor, tracked);
@@ -147,14 +155,17 @@ async function refundFailedRoll(actor, tracked) {
   const refund = {};
   let complete = true;
   for (const { pool, dice } of tracked) {
-    const live = balances.find((entry) => entry.key === pool.key);
+    const live = pool.focusId
+      ? sr2LiveFocusPool(actor, pool)
+      : balances.find((entry) => entry.key === pool.key);
     // A different client may have spent, refilled or altered the maximum
     // during the roll. Never restore an old snapshot over that change.
     if (live?.current !== pool.current - dice || live?.max !== pool.max) {
       complete = false;
       continue;
     }
-    refund[`system.pools.${pool.key}.current`] = pool.current;
+    if (pool.focusId) refund[sr2FocusPath(pool.focusId)] = pool.spent;
+    else refund[`system.pools.${pool.key}.current`] = pool.current;
   }
   if (!Object.keys(refund).length) return false;
   try {

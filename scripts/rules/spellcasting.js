@@ -6,17 +6,64 @@ export const SR2_DAMAGE_BOXES_BY_LEVEL = Object.freeze({
   D: 10,
 });
 
-function sr2SafeEvalArithmetic(expression) {
-  const expr = String(expression || "").replace(/\s+/g, "");
-  if (!expr) return null;
-  if (!/^[0-9+\-*/().]+$/.test(expr)) return null;
-  try {
-    const value = Function(`"use strict";return (${expr});`)();
-    if (!Number.isFinite(value)) return null;
-    return value;
-  } catch (error) {
-    return null;
+// Item sheets and Quick Actions share the same restriction. Keep generic
+// Sorcery available to adepts who can actually perceive the astral plane.
+export function sr2MagicActionError(actor, action = "cast") {
+  const magic = actor?.system?.attributes?.magic?.value;
+  const path = actor?.system?.magic;
+  if (path?.physicalAdept) {
+    if (action !== "sorcery") return "Physical adepts cannot cast spells or use Conjuring.";
+    const perceives = actor.items?.some?.(
+      (item) =>
+        item.type === "adeptpower" &&
+        /^astral perception$/i.test(String(item.name || "").trim()) &&
+        (!item.system?.hasLevels || Number(item.system.currentLevel) > 0),
+    );
+    if (!perceives) return "Astral Perception is required for a physical adept to use Sorcery.";
   }
+  if (
+    (magic != null && !(Number(magic) > 0)) ||
+    (path?.awakened === false && !path.physicalAdept)
+  ) {
+    return action === "cast"
+      ? "This character has no Magic rating."
+      : "Sorcery and Conjuring require a Magic rating.";
+  }
+  return "";
+}
+
+export function sr2SpellTargetLabel(spell) {
+  const name = String(spell?.name || "")
+    .trim()
+    .toLowerCase();
+  const explicit = String(spell?.system?.target || "").trim();
+  // Older items sometimes saved the default resistance attribute as Target.
+  if (
+    (!explicit || /^(willpower|body)(\s*[[(]r[\])])?$/i.test(explicit)) &&
+    (name === "heal" || name === "treat")
+  ) {
+    return name === "heal" ? "10 - Essence" : "8 - Essence";
+  }
+  return explicit;
+}
+
+// A fixed TN or an expression can also have a separate resistance test [R].
+// Never substitute the resistance attribute for a known target expression.
+export function sr2SpellBaseTarget(spell, targetActor, resistanceKey) {
+  const label = sr2SpellTargetLabel(spell)
+    .replace(/\s*(?:\[R\]|\(R\))$/i, "")
+    .trim();
+  const attributes = targetActor?.system?.attributes;
+  const essence = label.match(/^(\d+)\s*[-−]\s*essence$/i);
+  const doubled = /^2\s*[x×*]\s*reaction$/i.test(label);
+  const attribute = essence ? "essence" : doubled ? "reaction" : resistanceKey;
+  const raw = attributes?.[attribute]?.value;
+  const value = raw == null || raw === "" ? NaN : Number(raw);
+  if (/^\d+$/.test(label)) return Number(label);
+  if (!Number.isFinite(value)) return null;
+  if (essence) return Math.ceil(Number(essence[1]) - value);
+  if (doubled) return 2 * value;
+  return resistanceKey && value > 0 ? value : null;
 }
 
 // Stage damage up or down one level per 2 net successes, capped at Deadly.
@@ -145,25 +192,31 @@ export function sr2ComputeDrainTargetNumber({ modifiedForce = 2, criticalMisfire
   return Math.max(2, (Number(modifiedForce) || 0) + (criticalMisfire ? 2 : 0));
 }
 
-// SR2 drain codes substitute the cast Force into the formula, then floor the arithmetic result at a minimum of 2.
+// Parse the catalog's Force formulas without executing user-entered text.
+// An unknown code is a manual decision. It never silently becomes TN 4.
+export function sr2ParseDrainCode(code, force) {
+  const normalized = String(code ?? "")
+    .toUpperCase()
+    .replaceAll("FORCE", "F")
+    .replace(/\s+/g, "")
+    .replaceAll("−", "-");
+  const suffix = normalized.match(/(\(WOUNDLEVEL\)|[LMSD])$/)?.[1] ?? "";
+  const wound = suffix === "(WOUNDLEVEL)";
+  let formula = normalized.slice(0, normalized.length - suffix.length);
+  if (formula.startsWith("[") && formula.endsWith("]")) formula = formula.slice(1, -1);
+  const match = formula.match(/^(?:\((F(?:\/2)?)\)|(F(?:\/2)?|\d+))([+-]\d+)?$/);
+  const term = match?.[1] ?? match?.[2];
+  const base = term === "F/2" ? Number(force) / 2 : term === "F" ? Number(force) : Number(term);
+  const modified = Math.floor(base + Number(match?.[3] ?? 0));
+  return {
+    targetNumber: Number.isSafeInteger(modified) ? Math.max(2, modified) : null,
+    level: wound ? "" : suffix,
+    wound,
+  };
+}
+
 export function sr2ComputeDrainValueFromCode(drainCode, force) {
-  if (!drainCode) return 4;
-
-  let drainValue = 4;
-
-  try {
-    let formula = String(drainCode).replace(/F/g, String(force));
-    formula = formula.replace(/[\[\]LMSD]/g, "");
-    formula = formula.replace(/[^0-9+\-*/().]/g, "");
-
-    const computed = sr2SafeEvalArithmetic(formula);
-    if (!Number.isFinite(computed)) throw new Error("Invalid drain formula");
-    drainValue = Math.max(2, Math.floor(computed));
-  } catch (error) {
-    return 4;
-  }
-
-  return drainValue;
+  return sr2ParseDrainCode(drainCode, force).targetNumber;
 }
 
 // Every 2 Drain resistance successes reduces Drain by 1 level; Force above Magic makes it physical.

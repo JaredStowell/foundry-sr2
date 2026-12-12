@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -6,6 +7,8 @@ import {
   sr2CanSustainAdditionalSpell,
   sr2ComputeAreaSpellRadius,
   sr2ComputeDrainValueFromCode,
+  sr2ParseDrainCode,
+  sr2SpellBaseTarget,
   sr2ComputeDrainTargetNumber,
   sr2ComputeMagicPoolCapForSpellSuccessTest,
   sr2ComputeRestrictedSpellEffectiveForce,
@@ -19,6 +22,35 @@ import {
 } from "../../../scripts/rules/spellcasting.js";
 
 describe("spellcasting rules", () => {
+  it("recognizes all catalog formulas except the explicitly special Redirect", () => {
+    const spells = JSON.parse(readFileSync("data/spells.json", "utf8"));
+    const manual = spells
+      .filter((s) => sr2ParseDrainCode(s.Drain, 6).targetNumber == null)
+      .map((s) => s.Name);
+    expect(manual).toEqual(["Redirect"]);
+    expect(spells.filter((s) => sr2ParseDrainCode(s.Drain, 6).wound).map((s) => s.Name)).toEqual([
+      "Heal",
+      "Treat",
+    ]);
+    expect(sr2ParseDrainCode("[(Force/2)-1]s", 7)).toEqual({
+      targetNumber: 2,
+      level: "S",
+      wound: false,
+    });
+    expect(sr2ComputeDrainValueFromCode("[(F/2)bad+3]S", 6)).toBeNull();
+  });
+  it("uses fixed and computed TNs independently of a spell resistance test", () => {
+    const actor = {
+      system: {
+        attributes: { body: { value: 6 }, essence: { value: 3.4 }, reaction: { value: 7 } },
+      },
+    };
+    const base = (target) => sr2SpellBaseTarget({ system: { target } }, actor, "body");
+    expect(base("10 - Essence [R]")).toBe(7);
+    expect(base("4 [R]")).toBe(4);
+    expect(base("Body (R)")).toBe(6);
+    expect(base("2 x Reaction")).toBe(14);
+  });
   it("computes spell TN modifiers and resistance attributes", () => {
     expect(
       sr2ComputeSpellTargetNumber({

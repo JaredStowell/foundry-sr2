@@ -1,3 +1,4 @@
+import { sr2FocusRefreshPatch } from "./actor/focus-pools.js";
 import { sr2QueueActorEdit, sr2WriteValues } from "./actor/document-writes.js";
 
 import { SR2_POOL_NAMES, SR2_ALL_POOL_KEYS, SR2_ACTION_POOL_KEYS } from "./rules/pool-types.js";
@@ -32,10 +33,8 @@ export function sr2ActorPools(actor) {
 }
 
 export function sr2BuildActionPoolRefreshUpdate(actor) {
-  const pools = actor?.system?.pools;
-  if (!pools || typeof pools !== "object") return null;
-
-  const updateData = {};
+  const pools = actor?.system?.pools ?? {};
+  const updateData = sr2FocusRefreshPatch(actor);
   for (const key of SR2_ACTION_POOL_KEYS) {
     const pool = pools[key];
     if (!pool) continue;

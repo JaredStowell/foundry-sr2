@@ -58,7 +58,7 @@ function fieldLabel(path) {
 function changedLeaves(changes, prefix = "", result = []) {
   for (const [key, value] of Object.entries(changes ?? {})) {
     if (result.length >= 32 || prefix.length > 120) break;
-    if (key.startsWith("_") || key === "flags" || key === "ownership") continue;
+    if (key.startsWith("_") || /^(flags|ownership)(\.|$)/.test(key)) continue;
     const path = prefix + key;
     if (value && typeof value === "object" && !Array.isArray(value)) {
       changedLeaves(value, path + ".", result);
@@ -74,6 +74,8 @@ function changedLeaves(changes, prefix = "", result = []) {
 export function sr2RememberValues(document) {
   const snapshot = {};
   const system = document.system ?? {};
+  const spent = document.flags?.shadowrun2e?.focusSpent;
+  if (spent) snapshot.focusSpent = Object.values(spent).reduce((n, v) => n + (Number(v) || 0), 0);
   for (const [key, pool] of Object.entries(system.pools ?? {})) {
     snapshot[`system.pools.${key}.current`] = pool.current;
   }
@@ -113,6 +115,17 @@ export function sr2CanReadChange(type, doc, user) {
 
 function summarizeChanges(doc, changes, previous) {
   const details = [];
+  if (
+    changes.flags?.shadowrun2e?.focusSpent ||
+    Object.keys(changes).some((key) => key.startsWith("flags.shadowrun2e.focusSpent."))
+  ) {
+    // Avoid copying embedded IDs, focus links or unrelated private flags.
+    const total = Object.values(doc.flags?.shadowrun2e?.focusSpent ?? {}).reduce(
+      (n, v) => n + (Number(v) || 0),
+      0,
+    );
+    details.push(`Focus dice spent ${previous?.focusSpent ?? 0} → ${total}`);
+  }
   for (const [path, submitted] of changedLeaves(changes)) {
     const field = path.replace(/^system\./, "");
     const label = fieldLabel(field);
@@ -135,7 +148,8 @@ function summarizeChanges(doc, changes, previous) {
 }
 
 function actorCategory(details) {
-  if (details.some((line) => line.includes(" Pool "))) return "Pools";
+  if (details.some((line) => line.includes(" Pool ") || line.startsWith("Focus dice spent ")))
+    return "Pools";
   if (details.some((line) => /^(Physical |Stun |Damage |Icon damage )/.test(line))) return "Damage";
   if (details.some((line) => /^(Nuyen|Karma |Starting nuyen|Resources finalized)/.test(line)))
     return "Resources";

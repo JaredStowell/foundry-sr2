@@ -606,7 +606,93 @@ describe("SR2ActorSheet action flows", () => {
 
     expect(sheet._showTargetNumberDialog).toHaveBeenCalledTimes(2);
     expect(sheet._showTargetNumberDialog.mock.calls[1][3]).toBe(5);
-    expect(ChatMessage.create).not.toHaveBeenCalled();
+    expect(ChatMessage.create.mock.calls[0][0].flags.shadowrun2e.action.outcome).toContain("TN 5");
+  });
+
+  it.each([
+    ["Heal", "10 - Essence", 7], ["Treat", "8 - Essence", 5],
+    ["Treat", "", 5], ["Heal", "Willpower", 7],
+  ])("uses the pre-healing wound and Essence for %s (%s)", async (name, target, tn) => {
+    const Sheet = await loadSheetClass();
+    const spell = { id: "heal", name, type: "spell", system: {
+      force: 6, class: "H", type: "M", target, drain: "(F/2)(Wound Level)",
+    }};
+    const caster = createUpdatableEntity({ id:"healer", name:"Mage", items:createItemCollection([spell]),
+      system: { attributes: { willpower:{value:5}, magic:{value:6} },
+        health: { physical:{ value:0, max:10 }, stun:{value:0, max:10} } } });
+    const patient = { name: "Patient", system: { attributes: { essence:{value:3}, willpower:{value:5} },
+      health: { physical:{value:6}, stun:{value:10} } } };
+    game.user.targets.add({actor:patient});
+    const sheet = new Sheet(caster);
+    sheet._getHighestSorcerySkill = () => 5;
+    sheet._showTargetNumberDialog = vi.fn(async () => {
+      patient.system.health.physical.value = 1;
+      return {rolled:true, rollResult:{successes:0}};
+    });
+    await sheet._onSpellCast(buildEvent({itemId:spell.id}));
+    expect(sheet._showTargetNumberDialog.mock.calls.map(c => [c[2], c[3]])).toEqual([["spell",tn],["drain",3]]);
+    expect(sheet._showTargetNumberDialog.mock.calls[0][5]).toMatchObject({woundLevel:"S", woundDrain:true});
+    expect(caster.system.health.stun.value).toBe(6);
+    expect(ChatMessage.create.mock.calls[0][0].flags.shadowrun2e.action.outcome).toContain("S Stun (6 boxes)");
+  });
+
+  it.each(["[special]", "(F/2)(Wound Level)", "badM"])("leaves incomplete Drain pending for %s", async (drain) => {
+    const Sheet = await loadSheetClass();
+    const spell = {id:"unusual", name:"Unusual", type:"spell", system:{force:6,drain}};
+    const sheet = new Sheet({items:createItemCollection([spell]),system:{attributes:{
+      magic:{value:5},willpower:{value:4}}}});
+    sheet._getHighestSorcerySkill = () => 4;
+    sheet._showTargetNumberDialog = vi.fn(async () => ({rolled:true,rollResult:{successes:1}}));
+    await sheet._onSpellCast(buildEvent({itemId:spell.id}));
+    expect(sheet._showTargetNumberDialog).toHaveBeenCalledTimes(1);
+    expect(ChatMessage.create.mock.calls[0][0].flags.shadowrun2e.action.outcome).toContain("Drain Pending");
+  });
+
+  it.each([
+    [2, 6, 0, "stun", 1], [3, 6, 2, "stun", 1], [6, 6, 0, "stun", 3],
+    [7, 6, 2, "physical", 3], [13, 6, 0, "physical", 10],
+  ])("stages Force %i Conjuring Drain against Charisma %i with %i hits",async (force, charisma, hits, track, boxes) => {
+    const Sheet = await loadSheetClass();
+    const actor = createUpdatableEntity({items:createItemCollection([]), system:{
+      attributes:{magic:{value:6},charisma:{value:charisma}},
+      health:{stun:{value:0,max:10},physical:{value:0,max:10}},
+    }});
+    const sheet = new Sheet(actor);
+    sheet._promptConjuringDetails = async () => ({ok:true,spiritType:"Water",force});
+    sheet._showTargetNumberDialog = vi.fn(async (_dice,_name,kind)=>({
+      rolled:true,rollResult:{successes:kind === "drain" ? hits : 0},
+    }));
+    await sheet._onConjuringRoll(4,"Conjuring");
+    expect(sheet._showTargetNumberDialog.mock.calls[1][0]).toBe(charisma);
+    expect(sheet._showTargetNumberDialog.mock.calls[1][3]).toBe(force);
+    expect(actor.system.health[track].value).toBe(boxes);
+    expect(ChatMessage.create.mock.calls[0][0].flags.shadowrun2e.action.outcome).toContain("Drain");
+  });
+
+  it("blocks legacy spell and Conjuring actions on physical adepts, preserving astral Sorcery", async () => {
+    const Sheet = await loadSheetClass();
+    const {sr2ExecuteActorItemAction} = await import("../../../scripts/actions/item-actions.js");
+    const {sr2PrepareSkillRoll} = await import("../../../scripts/actions/skill-roll.js");
+    const spell = { id:"legacy", type:"spell", system:{force:4}, update:vi.fn() };
+    const actor = { items:createItemCollection([spell]), system:{ magic:{physicalAdept:true},attributes:{magic:{value:6}} } };
+    const sheet = new Sheet(actor);
+    sheet._showTargetNumberDialog = vi.fn();
+    sheet._promptConjuringDetails = vi.fn();
+    sheet._getHighestSorcerySkill = () => 5;
+    await sheet._onSpellCast(buildEvent({itemId:spell.id}));
+    await sheet._onSpellLockToggle(buildEvent({itemId:spell.id}));
+    await sheet._onConjuringRoll(5,"Conjuring");
+    expect(sheet._showTargetNumberDialog).not.toHaveBeenCalled();
+    expect(sheet._promptConjuringDetails).not.toHaveBeenCalled();
+    expect(spell.update).not.toHaveBeenCalled();
+    const cast=vi.fn();
+    expect(await sr2ExecuteActorItemAction(actor,spell,"cast",{handlers:{spellCast:cast}})).toMatchObject({ok:false,reason:"restricted-magic"});
+    expect(cast).not.toHaveBeenCalled();
+    const roll=(baseSkill)=>sr2PrepareSkillRoll({actor,skill:{type:"skill",system:{baseSkill,allocatedRating:4,baseRating:4}}});
+    expect(roll("Sorcery").ok).toBe(false);
+    actor.items=createItemCollection([spell,{id:"perceive",name:"Astral Perception",type:"adeptpower",system:{}}]);
+    expect(roll("Sorcery").ok).toBe(true);
+    expect(roll("Conjuring").ok).toBe(false);
   });
 
   it("includes power focus dice in magic attribute tests", async () => {
@@ -726,19 +812,9 @@ describe("SR2ActorSheet action flows", () => {
     sheet._getHighestSorcerySkill = vi.fn(() => 6);
     sheet._showTargetNumberDialog = vi
       .fn()
-      .mockResolvedValueOnce({
-        rolled: true,
-        rollResult: { successes: 3, isCriticalFailure: false },
-        poolsUsed: [
-          {
-            pool: { key: "focus-specific-focus-specific", isActorPool: false },
-            dice: 1,
-          },
-          {
-            pool: { key: "focus-category-focus-category", isActorPool: false },
-            dice: 2,
-          },
-        ],
+      .mockImplementationOnce(async () => {
+        caster.flags = { shadowrun2e: { focusSpent: { "focus-specific": 1, "focus-category": 2 } } };
+        return { rolled: true, rollResult: { successes: 3, isCriticalFailure: false } };
       })
       .mockResolvedValueOnce({
         rolled: true,
@@ -748,7 +824,7 @@ describe("SR2ActorSheet action flows", () => {
     await sheet._onSpellCast(buildEvent({ itemId: "spell-focus" }));
 
     expect(sheet._showTargetNumberDialog).toHaveBeenCalledTimes(2);
-    expect(sheet._showTargetNumberDialog.mock.calls[0][5].additionalPools).toEqual([
+    expect(sheet._showTargetNumberDialog.mock.calls[0][5].additionalPools).toMatchObject([
       {
         key: "focus-specific-focus-specific",
         name: "Specific Spell Focus 2 (Manabolt)",
@@ -764,7 +840,7 @@ describe("SR2ActorSheet action flows", () => {
         isActorPool: false,
       },
     ]);
-    expect(sheet._showTargetNumberDialog.mock.calls[1][5].additionalPools).toEqual([
+    expect(sheet._showTargetNumberDialog.mock.calls[1][5].additionalPools).toMatchObject([
       {
         key: "focus-specific-focus-specific",
         name: "Specific Spell Focus 2 (Manabolt)",
@@ -816,14 +892,9 @@ describe("SR2ActorSheet action flows", () => {
     }));
     sheet._showTargetNumberDialog = vi
       .fn()
-      .mockResolvedValueOnce({
-        rolled: true,
-        poolsUsed: [
-          {
-            pool: { key: "focus-spirit-focus-spirit", isActorPool: false },
-            dice: 1,
-          },
-        ],
+      .mockImplementationOnce(async () => {
+        actor.flags = { shadowrun2e: { focusSpent: { "focus-spirit": 1 } } };
+        return { rolled: true, rollResult: { successes: 2 } };
       })
       .mockResolvedValueOnce({
         rolled: true,
@@ -833,7 +904,7 @@ describe("SR2ActorSheet action flows", () => {
     await sheet._onConjuringRoll(6, "Conjuring");
 
     expect(sheet._showTargetNumberDialog).toHaveBeenCalledTimes(2);
-    expect(sheet._showTargetNumberDialog.mock.calls[0][5].additionalPools).toEqual([
+    expect(sheet._showTargetNumberDialog.mock.calls[0][5].additionalPools).toMatchObject([
       {
         key: "focus-spirit-focus-spirit",
         name: "Spirit Focus 2 (Water Elemental)",
@@ -842,7 +913,7 @@ describe("SR2ActorSheet action flows", () => {
         isActorPool: false,
       },
     ]);
-    expect(sheet._showTargetNumberDialog.mock.calls[1][5].additionalPools).toEqual([
+    expect(sheet._showTargetNumberDialog.mock.calls[1][5].additionalPools).toMatchObject([
       {
         key: "focus-spirit-focus-spirit",
         name: "Spirit Focus 2 (Water Elemental)",

@@ -351,6 +351,7 @@ describe("SR2Actor derived augmentation handling", () => {
   it("keeps bioware and adept-power mods additive for non-reflex stats", async () => {
     const SR2Actor = await loadActorClass();
     const actor = createCharacterActor(SR2Actor, {
+      system: { magic: { physicalAdept: true }, attributes: { magic: { value: 6 } } },
       items: [
         {
           type: "bioware",
@@ -446,6 +447,7 @@ describe("SR2Actor derived augmentation handling", () => {
     });
     actor.prepareDerivedData();
     expect(actor.system.attributes.magic.effective).toBe(3);
+    expect(actor._sr2AugmentationModifiers.QCK).toBe(0);
     actor.system.attributes.magic.value = 0;
     actor.system.pools.spell.current = 4;
     actor.prepareDerivedData();

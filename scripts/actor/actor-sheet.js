@@ -14,7 +14,6 @@ import {
   sr2GetRacialModifiers,
   sr2GetRacialTraits,
   sr2InferCombatSpellDamageLevelFromName,
-  sr2ParseFocusName,
   sr2InferFocusBondCostForGearItem,
   sr2NormalizeContactLevel,
   sr2ReadSkillRatings,
@@ -29,18 +28,21 @@ import { SR2AuditLog } from "../audit/viewer.js";
 import { sr2ActorPools, sr2CanUserUpdateActor, SR2_ALL_POOL_KEYS } from "../pools.js";
 import { sr2QueueActorEdit, sr2SameDocument, sr2SaveSheetFields, sr2WriteValues } from "./document-writes.js";
 import { sr2FundedItems } from "./purchases.js";
+import { sr2FocusPools, sr2FocusRefreshPatch } from "./focus-pools.js";
 import { sr2BindRollPools, sr2RollPoolLimit, sr2RollWithPools } from "./roll-pools.js";
 import {
   ensureEncounterCombatant,
   rollEncounterInitiative,
   sr2RollInitiativeToChat,
 } from "../actions/initiative.js";
+import { sr2MagicText, sr2PostMagicResult, sr2RollDrain, sr2WoundSelector } from "./magic-rolls.js";
 import { sr2PrepareSkillRoll } from "../actions/skill-roll.js";
 import { sr2BuildRangedModifierSummary } from "../rules/attack-modifiers.js";
 import {
   sr2ComputeDamageResistanceTargetNumber,
   sr2ApplyCalledShot,
   sr2ComputeMeleeTargetNumbers,
+  sr2GetDamageLevelFromBoxes,
   sr2GetInjuryModifiers,
   sr2GetRangeBand,
   sr2ResolveMeleeDamage,
@@ -52,12 +54,13 @@ import {
   sr2BuildWeaponAttackModifiers,
 } from "../rules/weapon-fire.js";
 import {
-  sr2ComputeDrainTargetNumber,
-  sr2ComputeDrainValueFromCode,
+  sr2MagicActionError,
+  sr2ParseDrainCode,
+  sr2SpellBaseTarget,
+  sr2SpellTargetLabel,
 } from "../rules/spellcasting.js";
 import {
   sr2PrepareSpellResistanceTest,
-  sr2SummarizeDrainApplication,
   sr2SummarizeCombatSpellDamage,
   sr2SummarizeSpellEffectResolution,
 } from "../rules/spell-resolution.js";
@@ -67,7 +70,6 @@ import {
 } from "../rules/augmentation-effects.js";
 import {
   loadSkillsData,
-  SR2_SPELL_CLASS_LABELS,
   sr2ApplyDamageToActor,
   sr2FindWeaponSkill,
   sr2FormatSpellDrain,
@@ -98,15 +100,13 @@ function sr2GetSpellRangeLabel(spell) {
 }
 
 function sr2GetSpellTargetLabel(spell) {
-  const explicitTarget = String(spell?.system?.target || "").trim();
+  const explicitTarget = sr2SpellTargetLabel(spell);
   if (explicitTarget) return explicitTarget;
   return sr2InferSpellResistFromType(spell?.system?.type);
 }
 
 function sr2GetSpellResistanceAttributeKey(spell) {
-  const target = String(spell?.system?.target || "")
-    .trim()
-    .toLowerCase();
+  const target = sr2SpellTargetLabel(spell).toLowerCase();
 
   if (target.includes("willpower")) return "willpower";
   if (target.includes("body")) return "body";
@@ -981,7 +981,7 @@ export class SR2ActorSheet extends ActorSheet {
     event.preventDefault();
     event.stopPropagation?.();
     const saved = await this._adjustTrackedValue("Pool reset", () => {
-      const updateData = {};
+      const updateData = sr2FocusRefreshPatch(this.actor);
       for (const pool of sr2ActorPools(this.actor)) {
         updateData[`system.pools.${pool.key}.current`] = pool.max;
       }
@@ -1805,13 +1805,6 @@ export class SR2ActorSheet extends ActorSheet {
     });
   }
 
-  _sr2NormalizeSpiritType(value) {
-    return String(value || "")
-      .trim()
-      .replace(/\s+/g, " ")
-      .toLowerCase();
-  }
-
   _sr2DescribeConjuringDrain(force, charisma) {
     const f = Math.max(1, Number(force) || 1);
     const cha = Math.max(0, Number(charisma) || 0);
@@ -1825,32 +1818,14 @@ export class SR2ActorSheet extends ActorSheet {
   }
 
   async _onConjuringRoll(conjuringDicePool, title) {
+    const error = sr2MagicActionError(this.actor, "conjuring");
+    if (error) return ui.notifications.error(error);
     const details = await this._promptConjuringDetails();
     if (!details?.ok) return;
 
     const spiritType = String(details.spiritType || "").trim();
     const force = Math.max(1, Number(details.force) || 1);
-    const normalizedSpiritType = this._sr2NormalizeSpiritType(spiritType);
-
-    const focusPools = [];
-    const equippedGear = this.actor.items.filter((i) => i.type === "gear" && i.system?.equipped);
-    for (const item of equippedGear) {
-      const focus = sr2ParseFocusName(item.name);
-      if (!focus) continue;
-      if (focus.kind !== "spirit focus") continue;
-
-      const focusSpiritType = this._sr2NormalizeSpiritType(item.system?.focus?.spiritType);
-      if (!normalizedSpiritType || !focusSpiritType || focusSpiritType !== normalizedSpiritType)
-        continue;
-
-      focusPools.push({
-        key: `focus-spirit-${item.id}`,
-        name: `${item.name} (${item.system?.focus?.spiritType || spiritType})`,
-        current: focus.rating,
-        max: focus.rating,
-        isActorPool: false,
-      });
-    }
+    const focusPools = sr2FocusPools(this.actor, { spiritType });
 
     const conjuringTitle = spiritType
       ? `${title}: ${spiritType} (Force ${force})`
@@ -1868,32 +1843,27 @@ export class SR2ActorSheet extends ActorSheet {
     );
     if (!conjuringResult?.rolled) return;
 
-    const focusDiceUsed = {};
-    for (const { pool, dice } of conjuringResult.poolsUsed || []) {
-      if (pool?.isActorPool) continue;
-      if (!pool?.key) continue;
-      focusDiceUsed[pool.key] = (focusDiceUsed[pool.key] || 0) + (Number(dice) || 0);
-    }
-
-    const remainingFocusPools = focusPools
-      .map((pool) => {
-        const used = Number(focusDiceUsed[pool.key]) || 0;
-        return {
-          ...pool,
-          current: Math.max(0, (Number(pool.current) || 0) - used),
-        };
-      })
-      .filter((pool) => (Number(pool.current) || 0) > 0);
+    const remainingFocusPools = sr2FocusPools(this.actor, { spiritType });
 
     // SR2: Conjuring drain uses Charisma dice against TN = spirit Force (see Conjuring, p. 139).
     const charisma = Number(this.actor.system?.attributes?.charisma?.value) || 0;
-    const drainDicePool = charisma;
     const drainCode = this._sr2DescribeConjuringDrain(force, charisma);
     const drainTitle = `Conjuring Drain Resistance${drainCode ? ` (${drainCode})` : ""}${spiritType ? `: ${spiritType}` : ""}`;
 
-    await this._showTargetNumberDialog(drainDicePool, drainTitle, "drain", force, null, {
-      baseSkillName: "Conjuring",
-      additionalPools: remainingFocusPools,
+    const drain = await sr2RollDrain(this, {
+      title: drainTitle,
+      force,
+      baseLevel: drainCode[0],
+      modifiedForce: force,
+      threshold: charisma,
+      focusPools: remainingFocusPools,
+      conjuring: true,
+    });
+    await sr2PostMagicResult(this.actor, {
+      title: conjuringTitle,
+      name: conjuringTitle,
+      effect: `${Number(conjuringResult.rollResult?.successes) || 0} Conjuring successes`,
+      drain,
     });
   }
 
@@ -2129,7 +2099,7 @@ export class SR2ActorSheet extends ActorSheet {
     const content = `
       <div class="target-number-dialog">
         <div class="roll-info">
-          <h3>${title}</h3>
+          <h3>${sr2MagicText(title)}</h3>
           <p><strong>Base Dice Pool:</strong> ${dicePool}</p>
         </div>
         
@@ -2168,6 +2138,8 @@ export class SR2ActorSheet extends ActorSheet {
           </select>
         </div>
 
+        ${enrichedContext.manualTarget ? "<p>Check the target number with the GM before rolling.</p>" : ""}
+        ${enrichedContext.woundDrain ? sr2WoundSelector(enrichedContext.woundLevel) : ""}
         ${rangedModifiersSection}
 
 	        ${
@@ -2177,7 +2149,7 @@ export class SR2ActorSheet extends ActorSheet {
           <div class="pool-dice-header">
             <label><strong>Pool dice</strong></label>
             <button type="button" class="reset-pool-dice sr2-small-action" title="Clear this roll’s allocations">Clear picks</button>
-            ${sr2CanUserUpdateActor(rollActor) && availablePools.some(pool => pool.isActorPool && pool.key !== "karma")
+            ${sr2CanUserUpdateActor(rollActor) && availablePools.some(pool => pool.focusId || (pool.isActorPool && pool.key !== "karma"))
               ? '<button type="button" class="sr2-refill-action-pools sr2-small-action" title="Refill this actor’s action pools, keeping Karma unchanged">Refill action pools</button>'
               : ""}
           </div>
@@ -2198,7 +2170,7 @@ export class SR2ActorSheet extends ActorSheet {
 	            <div class="pool-option">
 	              <label>
 	                <input type="checkbox" name="pool-${pool.key}" value="${pool.key}" class="pool-checkbox" ${disabledAttr} ${tooltipAttr}>
-	                <span class="pool-label">${poolLabel}</span>
+	                <span class="pool-label">${sr2MagicText(poolLabel)}</span>
 	              </label>
 	              <input type="number" name="pool-${pool.key}-dice" 
 	                     min="0" ${maxAttr} value="0" disabled class="pool-dice-input">
@@ -2318,6 +2290,7 @@ export class SR2ActorSheet extends ActorSheet {
                 if (isRolling || isResolved) return;
                 isRolling = true;
                 try {
+                  const woundLevel = enrichedContext.woundDrain ? html.find("#sr2-drain-level").val() : undefined;
                   const baseTargetNumber = parseInt(html.find("#target-number").val(), 10) || defaultTN;
 
                   // Calculate ranged combat modifiers if applicable
@@ -2421,6 +2394,7 @@ export class SR2ActorSheet extends ActorSheet {
 
                   finish({
                     rolled: true,
+                    ...(enrichedContext.woundDrain ? { woundLevel } : {}),
                     rollResult,
                     finalDicePool,
                     finalTargetNumber,
@@ -2488,6 +2462,8 @@ export class SR2ActorSheet extends ActorSheet {
 
     const spellLock = spell.system?.spellLock ?? {};
     const isEnabled = Boolean(spellLock.enabled);
+    const error = sr2MagicActionError(this.actor);
+    if (!isEnabled && error) return ui.notifications.error(error);
 
     try {
       await spell.update({ "system.spellLock.enabled": !isEnabled });
@@ -2549,7 +2525,9 @@ export class SR2ActorSheet extends ActorSheet {
     const spellId = event.currentTarget.dataset.itemId;
     const spell = this.actor.items.get(spellId);
 
-    if (!spell) return;
+    if (spell?.type !== "spell") return;
+    const accessError = sr2MagicActionError(this.actor);
+    if (accessError) return ui.notifications.error(accessError);
 
     try {
       const force = Math.max(1, Number(spell.system.force) || 1);
@@ -2574,7 +2552,6 @@ export class SR2ActorSheet extends ActorSheet {
       const title = `Casting ${spell.name} (Force ${force})`;
 
       const spellClass = sr2NormalizeSpellClass(spell.system?.class);
-      const spellClassLabel = spellClass ? SR2_SPELL_CLASS_LABELS[spellClass] || spellClass : "";
 
       const targets = Array.from(game.user?.targets ?? []);
       const targetActor = targets.length === 1 ? targets[0]?.actor : null;
@@ -2583,49 +2560,12 @@ export class SR2ActorSheet extends ActorSheet {
         physicalBoxes: this.actor.system?.health?.physical?.value,
         stunBoxes: this.actor.system?.health?.stun?.value,
       }).targetNumber;
-      let defaultCastTargetNumber = 4;
-      if (targets.length === 1 && resistAttributeKey) {
-        const resistAttributeValue = Number(
-          targetActor?.system?.attributes?.[resistAttributeKey]?.value,
-        );
-        if (Number.isFinite(resistAttributeValue) && resistAttributeValue > 0) {
-          defaultCastTargetNumber = sr2Clamp(resistAttributeValue, 2, 30);
-        }
-      }
-      defaultCastTargetNumber = sr2Clamp(defaultCastTargetNumber + casterWoundModifier, 2, 30);
+      const baseTarget = sr2SpellBaseTarget(spell, targetActor, resistAttributeKey);
+      const defaultCastTargetNumber = sr2Clamp((baseTarget ?? 4) + casterWoundModifier, 2, 30);
+      const drainCode = sr2ParseDrainCode(spell.system.drain, force);
+      const woundLevel = sr2GetDamageLevelFromBoxes(targetActor?.system?.health?.physical?.value);
 
-      const focusPools = [];
-      const equippedGear = this.actor.items.filter((i) => i.type === "gear" && i.system?.equipped);
-      for (const item of equippedGear) {
-        const focus = sr2ParseFocusName(item.name);
-        if (!focus) continue;
-
-        if (focus.kind === "specific spell focus") {
-          const linkedSpellId = String(item.system?.focus?.spellId || "");
-          if (!linkedSpellId || linkedSpellId !== spell.id) continue;
-
-          focusPools.push({
-            key: `focus-specific-${item.id}`,
-            name: `${item.name} (${spell.name})`,
-            current: focus.rating,
-            max: focus.rating,
-            isActorPool: false,
-          });
-        }
-
-        if (focus.kind === "spell type focus") {
-          const focusClass = sr2NormalizeSpellClass(item.system?.focus?.spellClass);
-          if (!focusClass || !spellClass || focusClass !== spellClass) continue;
-
-          focusPools.push({
-            key: `focus-category-${item.id}`,
-            name: `${item.name}${spellClassLabel ? ` (${spellClassLabel})` : ""}`,
-            current: focus.rating,
-            max: focus.rating,
-            isActorPool: false,
-          });
-        }
-      }
+      const focusPools = sr2FocusPools(this.actor, { spellId });
 
       // Show TN selection dialog and roll for spellcasting
       const castResult = await this._showTargetNumberDialog(
@@ -2637,6 +2577,10 @@ export class SR2ActorSheet extends ActorSheet {
         {
           baseSkillName: "Sorcery",
           additionalPools: focusPools,
+          manualTarget: baseTarget == null,
+          woundDrain: drainCode.wound,
+          woundLevel,
+          poolCaps: { spell: magicRating },
         },
       );
       if (!castResult?.rolled) return;
@@ -2716,107 +2660,35 @@ export class SR2ActorSheet extends ActorSheet {
         ui.notifications.warn("Check the spell target with the GM. Continue with Drain.");
       }
 
-      // Calculate drain
-      const misfireDrainMod = castResult.rollResult?.isCriticalFailure ? 2 : 0;
-      const drainValue = sr2ComputeDrainTargetNumber({
-        modifiedForce: sr2ComputeDrainValueFromCode(spell.system.drain, force),
-        criticalMisfire: Boolean(misfireDrainMod),
+      const remainingFocusPools = sr2FocusPools(this.actor, { spellId });
+      const drain = await sr2RollDrain(this, {
+        title: `Drain Resistance for ${spell.name}`,
+        force,
+        baseLevel: drainCode.wound ? castResult.woundLevel ?? woundLevel : drainCode.level,
+        modifiedForce: drainCode.targetNumber,
+        threshold: magicRating,
+        criticalMisfire: Boolean(castResult.rollResult?.isCriticalFailure),
+        focusPools: remainingFocusPools,
       });
-      const drainPool = Number(this.actor.system.attributes?.willpower?.value) || 0;
-      const baseDrainLevel = sr2InferSpellDamageLevelFromDrain(spell.system.drain) || "";
-
-      // Show TN selection dialog and roll drain resistance
-      const drainTitle = `Drain Resistance for ${spell.name}`;
-
-      const focusDiceUsed = {};
-      for (const { pool, dice } of castResult.poolsUsed || []) {
-        if (pool?.isActorPool) continue;
-        if (!pool?.key) continue;
-        focusDiceUsed[pool.key] = (focusDiceUsed[pool.key] || 0) + (Number(dice) || 0);
-      }
-
-      const remainingFocusPools = focusPools.map((pool) => {
-        const used = Number(focusDiceUsed[pool.key]) || 0;
-        return {
-          ...pool,
-          current: Math.max(0, (Number(pool.current) || 0) - used),
-        };
+      const damageText = combatSpellDamage?.finalDamageLevel
+        ? `${combatSpellDamage.finalDamageLevel} (${combatSpellDamage.boxes} boxes)${combatSpellApplied ? "" : " · update unconfirmed"}`
+        : "";
+      const effectText = !spellResolution
+        ? (targetPending ? "Target resolution pending." : casterSuccesses === 0
+          ? "Spell failed." : `${casterSuccesses} casting successes.`)
+        : spellResolution.result === "resisted"
+          ? "Target resisted the spell."
+          : spellResolution.minimumEffect
+            ? "The spell takes minimum effect."
+            : `Spell takes effect with ${spellResolution.netSuccesses} net successes.`;
+      await sr2PostMagicResult(this.actor, {
+        title: `Spell Resolution: ${spell.name}`,
+        name: spell.name,
+        target: targetActor,
+        effect: effectText,
+        damage: damageText,
+        drain,
       });
-
-      let drainResult;
-      try {
-        drainResult = await this._showTargetNumberDialog(
-          drainPool,
-          drainTitle,
-          "drain",
-          drainValue,
-          null,
-          {
-            baseSkillName: "Sorcery",
-            additionalPools: remainingFocusPools,
-          },
-        );
-      } catch (error) {
-        console.warn("SR2E | Drain roll interrupted", error);
-      }
-      let drainText = "No Drain";
-      let drainPending = !drainResult?.rolled;
-      if (drainPending) {
-        const remaining = remainingFocusPools.reduce((sum, pool) => sum + pool.current, 0);
-        drainText = `Pending · ${drainPool} Willpower dice vs TN ${drainValue}, Force ${force}` +
-          (baseDrainLevel ? `, base ${baseDrainLevel}` : "") +
-          (remaining ? `, ${remaining} focus dice available` : "");
-        ui.notifications.warn("Drain is still pending. Resolve it separately without recasting.");
-      } else {
-        const drain = sr2SummarizeDrainApplication({
-          baseDrainLevel,
-          modifiedForce: sr2ComputeDrainValueFromCode(spell.system.drain, force),
-          criticalMisfire: Boolean(misfireDrainMod),
-          resistanceSuccesses: Number(drainResult.rollResult?.successes) || 0,
-          spellForce: force,
-          casterMagic: magicRating,
-        });
-        if (drain.applied && drain.boxes > 0) {
-          let saved = false;
-          try {
-            saved = await sr2ApplyDamageToActor(this.actor, drain.damageType, drain.boxes);
-          } catch (error) {
-            console.warn("SR2E | Drain damage unconfirmed", error);
-          }
-          drainPending = !saved;
-          if (drainPending) ui.notifications.warn("Check the caster's condition before applying Drain manually.");
-          drainText = `${drain.finalLevel} ${drain.damageType === "physical" ? "Physical" : "Stun"} (${drain.boxes} boxes)${saved ? "" : " · update unconfirmed"}`;
-        }
-      }
-
-      if (spellResolution || targetPending || drainPending) {
-        const damageText = combatSpellDamage?.finalDamageLevel
-          ? `${combatSpellDamage.finalDamageLevel} (${combatSpellDamage.boxes} boxes)${combatSpellApplied ? "" : " · update unconfirmed"}`
-          : "";
-        const effectText = !spellResolution
-          ? (targetPending ? "Target resolution pending." : "")
-          : spellResolution.result === "resisted"
-            ? "Target resisted the spell."
-            : spellResolution.minimumEffect
-              ? "The spell takes minimum effect."
-              : `Spell takes effect with ${spellResolution.netSuccesses} net successes.`;
-        const outcome = [effectText, damageText, `Drain ${drainText}`].filter(Boolean).join(" · ");
-        const escape = foundry.utils.escapeHTML ?? ((text) => String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;"));
-        await ChatMessage.create(sr2ApplyMessageMode({
-          flags: sr2ActionFlags(this.actor, targetActor ? `${spell.name} · ${targetActor.name}` : spell.name, outcome),
-          user: game.user.id,
-          speaker: ChatMessage.getSpeaker({ actor: this.actor }),
-          content: `
-            <div class="sr2-combat-resolution">
-              <h3>Spell Resolution: ${escape(spell.name)}</h3>
-              ${targetActor ? `<p><strong>Target:</strong> ${escape(targetActor.name)}</p>` : ""}
-              ${effectText ? `<p><strong>Effect:</strong> ${effectText}</p>` : ""}
-              ${damageText ? `<p><strong>Combat Spell Damage:</strong> ${damageText}</p>` : ""}
-              <p><strong>Drain:</strong> ${drainText}</p>
-            </div>
-          `,
-        }));
-      }
     } catch (error) {
       console.error("SR2E | Failed to cast spell", error);
       ui.notifications.error("Spell casting failed (see console).");

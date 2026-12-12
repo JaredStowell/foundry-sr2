@@ -4,6 +4,7 @@
  */
 import { rollEncounterInitiative, sr2GetInitiativeTerms } from "./actions/initiative.js";
 import { sr2ExecuteActorItemAction } from "./actions/item-actions.js";
+import { sr2MagicActionError } from "./rules/spellcasting.js";
 import { sr2SameDocument } from "./actor/document-writes.js";
 
 let sr2QuickActionsApp = null;
@@ -222,7 +223,7 @@ export class SR2QuickActionsPopup extends Application {
 
     const spells =
       actor?.items
-        ?.filter((i) => i.type === "spell")
+        ?.filter((i) => i.type === "spell" && !sr2MagicActionError(actor))
         ?.map((spell) => {
           const spellLock = spell.system?.spellLock ?? {};
           const isEnabled = Boolean(spellLock.enabled);
@@ -422,7 +423,8 @@ export class SR2QuickActionsPopup extends Application {
     if (!actor || !itemId) return;
     const item = actor.items.get(itemId);
     const result = await sr2ExecuteActorItemAction(actor, item, "cast");
-    if (!result.ok) ui.notifications.warn("Spell casting is unavailable for this actor.");
+    if (!result.ok)
+      ui.notifications.warn(result.error || "Spell casting is unavailable for this actor.");
   }
 
   async _onSpellLockToggle(event) {

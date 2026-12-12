@@ -24,7 +24,7 @@ function saveDocument(changes) {
   return this;
 }
 
-function openTestRoll(sheet, count = 4) {
+function openTestRoll(sheet, count = 4, context = {}) {
   let data, html;
   vi.stubGlobal(
     "Dialog",
@@ -38,7 +38,7 @@ function openTestRoll(sheet, count = 4) {
       }
     },
   );
-  const result = sheet._showTargetNumberDialog(count, "Test", "skill");
+  const result = sheet._showTargetNumberDialog(count, "Test", "skill", 4, null, context);
   return {
     html,
     result,
@@ -288,6 +288,107 @@ describe("live actor balances", () => {
       rollDice: vi.fn(async () => ({ successes: 1 })),
     };
   }
+
+  async function focusRoller() {
+    const actor = runner();
+    const items = [
+      {
+        id: "focus",
+        type: "gear",
+        name: "Specific Spell Focus 2",
+        system: { equipped: true, focus: { spellId: "bolt" } },
+      },
+      { id: "bolt", type: "spell", name: "Bolt", system: { class: "C" } },
+      { id: "other", type: "spell", name: "Other", system: { class: "C" } },
+    ];
+    actor.items = { filter: (fn) => items.filter(fn), get: (id) => items.find((i) => i.id === id) };
+    const sheet = await loadSheet(actor);
+    const { sr2FocusPools } = await import("../../scripts/actor/focus-pools.js");
+    const roll = (spellId = "bolt") =>
+      openTestRoll(sheet, 4, { additionalPools: sr2FocusPools(actor, { spellId }) });
+    return { actor, sheet, roll, focus: items[0], key: "focus-specific-focus" };
+  }
+
+  it("confirms the selected wound level in the actual TN dialog and keeps manual resolution available", async () => {
+    const sheet = await loadSheet(runner());
+    const cast = openTestRoll(sheet, 6, { woundDrain: true, woundLevel: "S" });
+    expect(cast.html.find("#sr2-drain-level").val()).toBe("S");
+    cast.html.find("#sr2-drain-level").val("M");
+    expect((await cast.submit()).woundLevel).toBe("M");
+    const manual = openTestRoll(sheet, 6, { woundDrain: true, manualTarget: true });
+    expect(manual.html.text()).toContain("Check the target number");
+    expect((await manual.submit()).woundLevel).toBe("");
+  });
+
+  it("shares one focus between overlapping rolls and refreshes only on the actor's reset", async () => {
+    const { actor, sheet, roll, key } = await focusRoller();
+    const first = roll(),
+      second = roll();
+    first.pick(key, 1);
+    first.pick("combat", 2);
+    second.pick(key, 2);
+    const [cast, drain] = await Promise.all([first.submit(), second.submit()]);
+    expect([cast.finalDicePool, drain.finalDicePool]).toEqual([7, 5]);
+    expect(actor.update.mock.calls[0][0]).toEqual({
+      "system.pools.combat.current": 4,
+      "flags.shadowrun2e.focusSpent.focus": 1,
+    });
+    expect(actor.flags.shadowrun2e.focusSpent.focus).toBe(2);
+    const unrelated = roll("other");
+    expect(unrelated.html.text()).not.toContain("Specific Spell Focus");
+    unrelated.close();
+    const next = roll();
+    const choice = next.html.find('[name="pool-focus-specific-focus"]');
+    expect(choice.prop("disabled")).toBe(true);
+    expect(next.html.text()).toContain("Focus 2 (Bolt) (0/2)");
+    next.html.find(".reset-pool-dice").trigger("click");
+    expect(actor.flags.shadowrun2e.focusSpent.focus).toBe(2);
+    await sheet._onResetAllPools({ preventDefault() {} });
+    expect(choice.prop("disabled")).toBe(false);
+    expect(actor.flags.shadowrun2e.focusSpent.focus).toBe(0);
+    next.pick(key, 2);
+    await next.submit();
+    const { sr2RefreshActionPools } = await import("../../scripts/pools.js");
+    expect(await sr2RefreshActionPools(actor)).toBe(true);
+    expect(actor.update.mock.calls.at(-1)[0]).toEqual({ "flags.shadowrun2e.focusSpent.focus": 0 });
+  });
+
+  it("rechecks a focus link and rating when a dialog is already open", async () => {
+    const { actor, roll, focus, key } = await focusRoller();
+    const first = roll();
+    first.pick(key, 2);
+    focus.system.focus.spellId = "other";
+    expect((await first.submit()).finalDicePool).toBe(4);
+    expect(actor.update).not.toHaveBeenCalled();
+    const second = roll("other");
+    second.pick(key, 2);
+    focus.name = "Specific Spell Focus 1";
+    expect((await second.submit()).finalDicePool).toBe(5);
+    expect(actor.flags.shadowrun2e.focusSpent.focus).toBe(1);
+    focus.name = "Specific Spell Focus 2";
+    const third = roll("other");
+    third.pick(key, 1);
+    focus.system.equipped = false;
+    for (const fn of Hooks.__get("updateItem")) fn({ parent: actor });
+    expect(third.html.find('[name="pool-focus-specific-focus"]').prop("disabled")).toBe(true);
+    expect((await third.submit()).finalDicePool).toBe(4);
+  });
+
+  it.each([false, true])(
+    "refunds failed focus dice only while the live spend is unchanged (changed %s)",
+    async (changed) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { actor, roll, key } = await focusRoller();
+      const test = roll();
+      test.pick(key, 1);
+      actor.rollDice.mockImplementationOnce(async () => {
+        if (changed) actor.flags.shadowrun2e.focusSpent.focus = 2;
+        throw new Error("test failure");
+      });
+      expect((await test.submit()).rolled).toBe(false);
+      expect(actor.flags.shadowrun2e.focusSpent.focus).toBe(changed ? 2 : 0);
+    },
+  );
 
   function syntheticActor() {
     const parent = { tokens: new Map() };
