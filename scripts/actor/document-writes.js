@@ -57,7 +57,15 @@ function sourceMismatch(document, requested) {
         Number.isFinite(expected) ||
         typeof expected === "boolean" ||
         key.startsWith("system.operation.") ||
-        ["system.baseSkill", "system.concentration", "system.specialization"].includes(key)
+        [
+          "system.baseSkill",
+          "system.concentration",
+          "system.specialization",
+          "system.details.leaderId",
+          "system.summonerId",
+          "system.spiritType",
+          "system.spiritForm",
+        ].includes(key)
       )
     )
       continue;

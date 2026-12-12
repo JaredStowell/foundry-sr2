@@ -615,6 +615,7 @@
       "powers": "",
       "services": 0,
       "summoner": "",
+      "summonerId": "",
       "biography": ""
     },
     "critter": {
@@ -674,6 +675,7 @@
       "powers": "",
       "services": 0,
       "summoner": "",
+      "summonerId": "",
       "biography": ""
     },
     "ic": {
@@ -735,6 +737,7 @@
       "powers": "",
       "services": 0,
       "summoner": "",
+      "summonerId": "",
       "biography": ""
     }
   },

@@ -1,3 +1,20 @@
+{{#*inline "sr2Companions"}}
+  {{#if companions.length}}
+    <div class="sr2-connections-list">
+      {{#each companions as |companion|}}
+        <div class="sr2-connection-row">
+          <span class="sr2-connection-name">{{companion.name}} · {{companion.label}}</span>
+          {{#if companion.spirit}}{{#if companion.canRead}}
+            <span>Force {{companion.force}} · {{companion.services}} services</span>
+          {{/if}}{{/if}}
+          <button type="button" class="open-connection" data-actor-id="{{companion.id}}" title="Open {{companion.label}} sheet">
+            <i class="fas fa-external-link-alt"></i>
+          </button>
+        </div>
+      {{/each}}
+    </div>
+  {{/if}}
+{{/inline}}
 <form class="{{cssClass}} {{actor.type}} flexcol" autocomplete="off">
 
   {{!-- Sheet Header --}}
@@ -10,20 +27,26 @@
               <i class="fas fa-clock-rotate-left"></i> Audit Log
             </button>
 	        </div>
-	        {{#if (eq actor.type "follower")}}
-	          <div class="header-subrow follower-leader">
-	            <label class="resource-label">Leader</label>
-            <div class="follower-leader-fields">
-              <span class="follower-leader-name">{{#if leaderName}}{{leaderName}}{{else}}—{{/if}}</span>
-              {{#if leaderId}}
-                <button type="button" class="open-leader" data-leader-id="{{leaderId}}" title="Open Leader Sheet">
+	        {{#if controller}}
+          <div class="header-subrow follower-leader">
+            <label class="resource-label">Leader</label>
+            <div class="follower-leader-fields sr2-controller-row">
+              <select name="system.details.leaderId" aria-label="Leader">
+                <option value="">Unlinked</option>
+                {{#if controller.missing}}<option value="{{controller.id}}" selected>Unavailable</option>{{/if}}
+                {{#each controller.options as |choice|}}
+                  <option value="{{choice.id}}" {{#if (eq choice.id @root.controller.id)}}selected{{/if}}>{{choice.name}}</option>
+                {{/each}}
+              </select>
+              {{#if controller.linked}}
+                <button type="button" class="open-leader sr2-small-action" data-leader-id="{{controller.id}}" title="Open Leader Sheet">
                   <i class="fas fa-external-link-alt"></i>
                 </button>
               {{/if}}
             </div>
-		      </div>
-			        {{/if}}
-		        <div class="sr2-header-resources">
+          </div>
+        {{/if}}
+        <div class="sr2-header-resources">
 		          {{#if system.resources}}
 		            <div class="resource sr2-nuyen-resource">
 		              <label class="resource-label">Nuyen (¥)</label>
@@ -831,7 +854,8 @@
 			          </button>
 			        </div>
 			      </div>
-		      <div class="items-header">
+		      {{> sr2Companions}}
+          <div class="items-header">
 		        <h3>Spells</h3>
 		        <div class="spell-info">
 	          {{#if creationPoints.force.total}}
@@ -997,6 +1021,14 @@
 	      <div class="tab connections" data-group="primary" data-tab="connections">
 	        <div class="sr2-connections">
 	          <h3>Connections</h3>
+          <div class="sr2-connections-section">
+            <div class="sr2-section-header">
+              <h4>Spirits and critters</h4>
+              <button type="button" class="sr2-small-action sr2-add-spirit"><i class="fas fa-plus"></i> Add Spirit</button>
+              <button type="button" class="sr2-small-action sr2-add-critter"><i class="fas fa-paw"></i> Add Critter</button>
+            </div>
+            {{> sr2Companions}}
+          </div>
 
 		          <div class="sr2-connections-section">
 		            <div class="sr2-section-header">

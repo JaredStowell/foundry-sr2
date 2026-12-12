@@ -26,6 +26,9 @@ import { sr2AuditIssue } from "../audit/history.js";
 import { SR2AuditLog } from "../audit/viewer.js";
 import { sr2ActorPools, sr2CanUserUpdateActor, SR2_ALL_POOL_KEYS } from "../pools.js";
 import { sr2QueueActorEdit, sr2SaveSheetFields, sr2WriteValues } from "./document-writes.js";
+import {
+  sr2ControllerView, sr2LinkedActors, sr2OpenLinkedActor, sr2ValidateConnection,
+} from "./connections.js";
 import { sr2SaveSkill } from "./skill-edits.js";
 import { sr2FundedItems } from "./purchases.js";
 import { sr2FocusPools, sr2FocusRefreshPatch } from "./focus-pools.js";
@@ -244,46 +247,12 @@ export class SR2ActorSheet extends ActorSheet {
         context.system.attributes[key].max = context.isCreationMode ? max : 99;
       }
 
-      // Leader display (followers)
-      context.leaderId = context.system?.details?.leaderId || "";
-      context.leaderName = "";
-      if (actorData.type === "follower" && context.leaderId && game?.actors) {
-        const leader = game.actors.get(context.leaderId);
-        context.leaderName = leader?.name || "";
-      }
-
-      // Followers list (leaders)
-      if (actorData.type === "character" && game?.actors) {
-        const linkedActors = game.actors.filter(
-          (a) => a.system?.details?.leaderId === this.actor.id,
-        );
-
-        context.leaderContacts = linkedActors
-          .filter((a) => a.type === "contact")
-          .map((a) => ({
-            id: a.id,
-            name: a.name,
-            contactLevel: sr2NormalizeContactLevel(a.system?.details?.contactLevel),
-            sort: Number(a.sort) || 0,
-          }))
-          .sort((a, b) => a.name.localeCompare(b.name));
-
-        const linkedFollowers = linkedActors
-          .filter((a) => a.type === "follower")
-          .map((a) => ({
-            id: a.id,
-            name: a.name,
-            archetype: a.system?.details?.archetype || "",
-          }))
-          .sort((a, b) => a.name.localeCompare(b.name));
-
-        const gangArchetypes = new Set(["gangMember", "tribesman"]);
-        context.leaderGangMembers = linkedFollowers.filter((f) => gangArchetypes.has(f.archetype));
-        context.leaderFollowers = linkedFollowers.filter((f) => !gangArchetypes.has(f.archetype));
-      }
-      if (!Array.isArray(context.leaderContacts)) context.leaderContacts = [];
-      if (!Array.isArray(context.leaderGangMembers)) context.leaderGangMembers = [];
-      if (!Array.isArray(context.leaderFollowers)) context.leaderFollowers = [];
+      const linked = sr2LinkedActors(this.actor);
+      context.controller = sr2ControllerView(this.actor);
+      context.leaderContacts = linked.leaderContacts;
+      context.leaderFollowers = linked.leaderFollowers;
+      context.leaderGangMembers = linked.leaderGangMembers;
+      context.companions = linked.companions;
 
       // Connection counts and limits (creation-mode helpers)
       if (actorData.type === "character") {
@@ -293,14 +262,14 @@ export class SR2ActorSheet extends ActorSheet {
 
         const followersPurchased = Math.max(0, parseInt(extras.followers, 10) || 0) > 0;
 
-        const contactsCount = (context.leaderContacts || []).length;
+        const contactsCount = linked.contacts.length;
         let contactsLimit = Math.max(2, Math.max(0, parseInt(extras.contacts, 10) || 0));
         let contactsOver = contactsCount > contactsLimit;
 
         if (contactLevelsEnabled) {
           const charisma = Number(context.system?.attributes?.charisma?.value) || 0;
           context.contactLevelsSummary = sr2ComputeContactLevelSummary(
-            context.leaderContacts,
+            linked.contacts,
             charisma,
           );
           contactsLimit = context.contactLevelsSummary.counts.maxTotalContacts;
@@ -313,7 +282,7 @@ export class SR2ActorSheet extends ActorSheet {
 
         context.connectionCounts = {
           contacts: contactsCount,
-          followers: context.leaderFollowers.length,
+          followers: linked.followerCount,
         };
 
         context.connectionLimits = {
@@ -720,8 +689,7 @@ export class SR2ActorSheet extends ActorSheet {
     html.find(".skill-roll").click(this._onSkillRoll.bind(this));
 
     // Leader quick-open (followers)
-    html.find(".open-leader").click(this._onOpenLeader.bind(this));
-    html.find(".open-connection").click(this._onOpenConnection.bind(this));
+    html.find(".open-leader, .open-connection").click(sr2OpenLinkedActor);
     html.find(".sr2-add-contact").click(this._onAddContact.bind(this));
     html.find(".sr2-add-follower, .sr2-add-gang-member").click(this._onAddFollower.bind(this));
     html.find(".sr2-add-spirit").click(this._onAddSpirit.bind(this));
@@ -914,34 +882,6 @@ export class SR2ActorSheet extends ActorSheet {
     });
   }
 
-  _onOpenLeader(event) {
-    event.preventDefault();
-    event.stopPropagation();
-
-    const leaderId = event.currentTarget?.dataset?.leaderId;
-    const leader = leaderId ? game?.actors?.get(leaderId) : null;
-    if (!leader) {
-      ui.notifications.warn("Leader not found.");
-      return;
-    }
-
-    leader.sheet?.render(true);
-  }
-
-  _onOpenConnection(event) {
-    event.preventDefault();
-    event.stopPropagation();
-
-    const actorId = event.currentTarget?.dataset?.actorId;
-    const actor = actorId ? game?.actors?.get(actorId) : null;
-    if (!actor) {
-      ui.notifications.warn("Actor not found.");
-      return;
-    }
-
-    actor.sheet?.render(true);
-  }
-
   async _onAdjustContacts(event) {
     event.preventDefault();
     event.stopPropagation();
@@ -952,12 +892,10 @@ export class SR2ActorSheet extends ActorSheet {
     const delta = parseInt(event.currentTarget?.dataset?.delta, 10);
     if (!Number.isFinite(delta) || delta === 0) return;
 
-    const raw = Math.max(0, parseInt(this.actor.system?.creation?.extras?.contacts, 10) || 0);
-    const current = Math.max(2, raw);
-    const next = Math.max(2, current + delta);
-
-    await this.actor.update({
-      "system.creation.extras.contacts": next,
+    return this._adjustTrackedValue("Contact allowance", () => {
+      if (!this._isCreationMode()) return null;
+      const current = Math.max(2, Number(this.actor.system.creation.extras?.contacts) || 0);
+      return { "system.creation.extras.contacts": Math.max(2, current + delta) };
     });
   }
 
@@ -974,11 +912,10 @@ export class SR2ActorSheet extends ActorSheet {
     const allowed = disableBuddies ? ["gang", "followers"] : ["buddy", "gang", "followers"];
     if (!allowed.includes(extra)) return;
 
-    const current = Math.max(0, parseInt(this.actor.system?.creation?.extras?.[extra], 10) || 0);
-    const next = current > 0 ? 0 : 1;
-
-    await this.actor.update({
-      [`system.creation.extras.${extra}`]: next,
+    return this._adjustTrackedValue("Creation extras", () => {
+      if (!this._isCreationMode()) return null;
+      const current = Number(this.actor.system.creation.extras?.[extra]) || 0;
+      return { [`system.creation.extras.${extra}`]: current > 0 ? 0 : 1 };
     });
   }
 
@@ -1003,15 +940,7 @@ export class SR2ActorSheet extends ActorSheet {
       contactLevelsEnabled || Boolean(sr2GetSystemSetting("disableBuddies", false));
     const metatype = this.actor.system?.details?.metatype || "human";
     const budgetOptions = { disableBuddies, fundedItems: sr2FundedItems(this.actor) };
-    const linkedActors =
-      game?.actors?.filter((a) => a.system?.details?.leaderId === this.actor.id) ?? [];
-    const leaderContacts = linkedActors
-      .filter((a) => a.type === "contact")
-      .map((a) => ({
-        id: a.id,
-        sort: Number(a.sort) || 0,
-        contactLevel: a.system?.details?.contactLevel,
-      }));
+    const { contacts: leaderContacts, followerCount } = sr2LinkedActors(this.actor);
 
     if (contactLevelsEnabled) {
       const charisma = Number(this.actor.system?.attributes?.charisma?.value) || 0;
@@ -1047,10 +976,6 @@ export class SR2ActorSheet extends ActorSheet {
       }
     }
 
-    const gangArchetypes = new Set(["gangMember", "tribesman"]);
-    const followerCount = linkedActors.filter(
-      (a) => a.type === "follower" && !gangArchetypes.has(a.system?.details?.archetype || ""),
-    ).length;
     const followersPurchased =
       Math.max(0, parseInt(this.actor.system?.creation?.extras?.followers, 10) || 0) > 0;
     const followerLimit = followersPurchased ? 5 : 0;
@@ -3164,6 +3089,9 @@ export class SR2ActorSheet extends ActorSheet {
         const value = creationMode ? sr2Clamp(raw, bounds[key].min, bounds[key].max) : Number(raw);
         actorUpdates[path] = Number.isFinite(value) ? value : 0;
       }
+      if (!sr2ValidateConnection(this.actor, actorUpdates)) return false;
+      if (Object.hasOwn(actorUpdates, "system.details.contactLevel"))
+        actorUpdates["system.details.contactLevel"] = sr2NormalizeContactLevel(actorUpdates["system.details.contactLevel"]);
       if (await sr2SaveSheetFields(this.actor, this.actor, actorUpdates)) acknowledge();
       else confirmed = false;
     }

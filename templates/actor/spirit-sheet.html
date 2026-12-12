@@ -11,30 +11,37 @@
         <div class="resource sr2-sheet-resource">
           <label class="resource-label">{{entityTypeLabel}}</label>
           <div class="sr2-sheet-inline">
-            <select name="system.spiritType" data-dtype="String">
-              <option value="" {{#unless system.spiritType}}selected{{/unless}}>Select Type</option>
-              <option value="elemental" {{#if (eq system.spiritType "elemental")}}selected{{/if}}>Elemental</option>
-              <option value="nature" {{#if (eq system.spiritType "nature")}}selected{{/if}}>Nature Spirit</option>
-              <option value="city" {{#if (eq system.spiritType "city")}}selected{{/if}}>City Spirit</option>
-              <option value="hearth" {{#if (eq system.spiritType "hearth")}}selected{{/if}}>Hearth Spirit</option>
-              <option value="ancestor" {{#if (eq system.spiritType "ancestor")}}selected{{/if}}>Ancestor Spirit</option>
-              <option value="task" {{#if (eq system.spiritType "task")}}selected{{/if}}>Task Spirit</option>
-              <option value="guidance" {{#if (eq system.spiritType "guidance")}}selected{{/if}}>Guidance Spirit</option>
-              <option value="plant" {{#if (eq system.spiritType "plant")}}selected{{/if}}>Plant Spirit</option>
-              <option value="beast" {{#if (eq system.spiritType "beast")}}selected{{/if}}>Beast Spirit</option>
-              <option value="water" {{#if (eq system.spiritType "water")}}selected{{/if}}>Water Elemental</option>
-              <option value="air" {{#if (eq system.spiritType "air")}}selected{{/if}}>Air Elemental</option>
-              <option value="earth" {{#if (eq system.spiritType "earth")}}selected{{/if}}>Earth Elemental</option>
-              <option value="fire" {{#if (eq system.spiritType "fire")}}selected{{/if}}>Fire Elemental</option>
-              <option value="man" {{#if (eq system.spiritType "man")}}selected{{/if}}>Man Spirit</option>
-              <option value="toxic" {{#if (eq system.spiritType "toxic")}}selected{{/if}}>Toxic Spirit</option>
-            </select>
+            {{#if isCritter}}
+              <input name="system.spiritType" type="text" value="{{system.spiritType}}" placeholder="Critter type"/>
+            {{else}}
+              <select name="system.spiritType" data-dtype="String">
+                <option value="">Select Type</option>
+                {{#if customType}}<option value="{{system.spiritType}}" selected>{{system.spiritType}}</option>{{/if}}
+                {{#each spiritTypes as |label key|}}
+                  <option value="{{key}}" {{#if (eq key @root.system.spiritType)}}selected{{/if}}>{{label}}</option>
+                {{/each}}
+              </select>
+            {{/if}}
             <i class="{{spiritTypeIcon}} sr2-sheet-icon"></i>
           </div>
         </div>
         <div class="resource sr2-sheet-resource">
           <label class="resource-label">{{controllerLabel}}</label>
-          <input name="system.summoner" type="text" value="{{system.summoner}}" placeholder="{{controllerLabel}}"/>
+          <div class="sr2-controller-row">
+            <select name="system.summonerId" aria-label="{{controller.label}}">
+              <option value="">Unlinked</option>
+              {{#if controller.missing}}<option value="{{controller.id}}" selected>Unavailable</option>{{/if}}
+              {{#each controller.options as |choice|}}
+                <option value="{{choice.id}}" {{#if (eq choice.id @root.controller.id)}}selected{{/if}}>{{choice.name}}</option>
+              {{/each}}
+            </select>
+            {{#if controller.linked}}
+              <button type="button" class="open-leader sr2-small-action" data-leader-id="{{controller.id}}" title="Open {{controller.label}}"><i class="fas fa-external-link-alt"></i></button>
+            {{/if}}
+          </div>
+          {{#unless controller.id}}
+            <input name="system.summoner" type="text" value="{{system.summoner}}" placeholder="Unlinked name" aria-label="Unlinked {{controllerLabel}} name"/>
+          {{/unless}}
         </div>
         {{#if showSpiritControls}}
           <div class="resource sr2-sheet-resource">
@@ -57,7 +64,7 @@
             <button type="button" class="heal-damage sr2-small-action" data-amount="1" title="Heal 1">
               <i class="fas fa-heart"></i>
             </button>
-            <button type="button" class="heal-damage sr2-small-action" data-amount="{{system.health.value}}" title="Heal All">
+            <button type="button" class="heal-damage sr2-small-action" data-amount="all" title="Heal All">
               <i class="fas fa-plus-circle"></i>
             </button>
           </div>
@@ -69,8 +76,8 @@
               <button type="button" class="use-service sr2-small-action" title="Use Service" {{#if (eq servicesRemaining 0)}}disabled{{/if}}>
                 <i class="fas fa-minus"></i>
               </button>
-              <input type="number" name="system.services" value="{{system.services}}" data-dtype="Number" min="0" max="20"/>
-              <button type="button" class="add-service sr2-small-action" title="Add Service">
+              <input type="number" name="system.services" value="{{servicesRemaining}}" data-dtype="Number" min="0" max="20"/>
+              <button type="button" class="add-service sr2-small-action" title="Add Service" {{#unless (lt servicesRemaining 20)}}disabled{{/unless}}>
                 <i class="fas fa-plus"></i>
               </button>
             </div>

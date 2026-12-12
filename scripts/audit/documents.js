@@ -36,6 +36,11 @@ const fields = {
   memorySize: "Size",
   speed: "Speed",
   services: "Services",
+  "details.contactLevel": "Contact level",
+  "details.leaderId": "Leader link",
+  summonerId: "Controller link",
+  spiritForm: "Spirit form",
+  spiritType: "Spirit type",
 };
 
 const valueAt = (object, path) => path.split(".").reduce((value, key) => value?.[key], object);

@@ -195,6 +195,7 @@ const SR2_SPIRIT_DEFAULTS = {
   powers: "",
   services: 0,
   summoner: "",
+  summonerId: "",
   biography: "",
 };
 

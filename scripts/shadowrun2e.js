@@ -45,6 +45,7 @@ import {
   registerActorCreateDialogHooks,
   installActorCreateDialogObserver,
 } from "./hooks/actor-create-dialog.js";
+import { registerConnectionHooks } from "./hooks/connections.js";
 import { registerConnectionFolderHooks } from "./hooks/connection-folders.js";
 import { registerCreationRuleHooks } from "./hooks/creation-rules.js";
 import { sr2ApplyCharacterPrioritiesOnCreate } from "./hooks/priority-bootstrap.js";
@@ -117,6 +118,7 @@ Hooks.once("init", async function () {
   // SR2 rules: dice pools refresh at the start of the acting character's turn.
   registerEncounterHooks();
   registerOperationHooks();
+  registerConnectionHooks();
   registerPoolAutoRefreshHooks();
 
   // Token quick actions popup

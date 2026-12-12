@@ -1,56 +1,22 @@
-/**
- * Extend the basic ActorSheet with Spirit specific functionality
- */
-export class SR2SpiritSheet extends ActorSheet {
-  /** @override */
-  static get defaultOptions() {
-    return foundry.utils.mergeObject(super.defaultOptions, {
-      classes: ["shadowrun2e", "sheet", "actor", "spirit"],
-      width: 920,
-      height: 680,
-      tabs: [{ navSelector: ".sheet-tabs", contentSelector: ".sheet-body", initial: "main" }],
-    });
-  }
+import { SR2EntitySheet } from "./entity-sheet.js";
+import { SR2_SPIRIT_TYPES, sr2ControllerView, sr2OpenLinkedActor } from "./connections.js";
 
-  /** @override */
+export class SR2SpiritSheet extends SR2EntitySheet {
   get template() {
     return "systems/shadowrun2e/templates/actor/spirit-sheet.html";
   }
 
-  /** @override */
   getData() {
     const context = super.getData();
-    const actorData = this.actor.toObject(false);
-
-    context.system = actorData.system;
-    context.flags = actorData.flags;
-
-    // Prepare spirit data
-    this._prepareSpiritData(context);
-
-    return context;
-  }
-
-  /**
-   * Organize and classify data for Spirit sheets.
-   */
-  _prepareSpiritData(context) {
     const isCritter = this.actor.type === "critter";
-
-    // Initiative display (SR2: Reaction + initiative dice)
-    const dice = Number.isFinite(Number(context.system?.initiative?.dice))
-      ? Number(context.system.initiative.dice)
-      : 1;
-    const base = Number.isFinite(Number(context.system?.initiative?.base))
-      ? Number(context.system.initiative.base)
-      : Number(context.system?.attributes?.reaction?.value) || 0;
-    context.initiative = `${dice}d6+${base}`;
-
-    // Spirit type icon
+    context.controller = sr2ControllerView(this.actor);
+    context.spiritTypes = SR2_SPIRIT_TYPES;
+    context.customType =
+      context.system.spiritType && !Object.hasOwn(SR2_SPIRIT_TYPES, context.system.spiritType);
     context.spiritTypeIcon = this._getSpiritTypeIcon(context.system.spiritType);
 
     // Services remaining display
-    context.servicesRemaining = Math.max(0, context.system.services);
+    context.servicesRemaining = Math.max(0, Number(context.system.services) || 0);
     context.isCritter = isCritter;
     context.entityLabel = isCritter ? "Critter" : "Spirit";
     context.entityTypeLabel = isCritter ? "Critter Type" : "Spirit Type";
@@ -60,11 +26,9 @@ export class SR2SpiritSheet extends ActorSheet {
     context.powersLabel = isCritter ? "Abilities" : "Powers";
     context.descriptionLabel = isCritter ? "Critter Description" : "Spirit Description";
     context.showSpiritControls = !isCritter;
+    return context;
   }
 
-  /**
-   * Get appropriate icon for spirit type
-   */
   _getSpiritTypeIcon(spiritType) {
     const icons = {
       elemental: "fas fa-fire",
@@ -86,76 +50,29 @@ export class SR2SpiritSheet extends ActorSheet {
     return icons[spiritType?.toLowerCase()] || "fas fa-ghost";
   }
 
-  /** @override */
   activateListeners(html) {
     super.activateListeners(html);
-
-    // Everything below here is only needed if the sheet is editable
-    if (!this.isEditable) return;
-
-    // Heal damage
-    html.find(".heal-damage").click(this._onHealDamage.bind(this));
-
-    // Service buttons
-    html.find(".use-service").click(this._onUseService.bind(this));
-    html.find(".add-service").click(this._onAddService.bind(this));
-
-    // Spirit type change
-    html.find('select[name="system.spiritType"]').change(this._onSpiritTypeChange.bind(this));
+    html.find(".open-leader").on("click", sr2OpenLinkedActor);
+    if (!this.isEditable || this.actor.type !== "spirit") return;
+    html.find(".use-service").on("click", this._onUseService.bind(this));
+    html.find(".add-service").on("click", this._onAddService.bind(this));
   }
 
-  /**
-   * Handle healing spirit damage
-   */
-  async _onHealDamage(event) {
+  _onUseService(event) {
     event.preventDefault();
-    const healAmount = parseInt(event.currentTarget.dataset.amount) || 1;
-    const currentDamage = this.actor.system.health.value;
-    const newDamage = Math.max(0, currentDamage - healAmount);
-
-    await this.actor.update({ "system.health.value": newDamage });
-
-    if (healAmount === 1) {
-      ui.notifications.info(`Healed 1 point of spirit damage.`);
-    } else {
-      ui.notifications.info(`Fully healed spirit damage.`);
-    }
+    return this._changeCounter("system.services", "Spirit services", (current) => {
+      if (current > 0) return current - 1;
+      ui.notifications.warn("No remaining services.");
+      return current;
+    });
   }
 
-  /**
-   * Handle using a service
-   */
-  async _onUseService(event) {
+  _onAddService(event) {
     event.preventDefault();
-    const currentServices = this.actor.system.services;
-
-    if (currentServices > 0) {
-      await this.actor.update({ "system.services": currentServices - 1 });
-      ui.notifications.info(`Service used. ${currentServices - 1} services remaining.`);
-
-      if (currentServices - 1 === 0) {
-        ui.notifications.warn("Spirit has no more services remaining and may depart!");
-      }
-    } else {
-      ui.notifications.warn("Spirit has no services remaining!");
-    }
-  }
-
-  /**
-   * Handle adding services
-   */
-  async _onAddService(event) {
-    event.preventDefault();
-    const currentServices = this.actor.system.services;
-    await this.actor.update({ "system.services": currentServices + 1 });
-    ui.notifications.info(`Service added. ${currentServices + 1} services available.`);
-  }
-
-  /**
-   * Handle spirit type change
-   */
-  async _onSpiritTypeChange(event) {
-    event.preventDefault();
-    this.render(false);
+    return this._changeCounter("system.services", "Spirit services", (current) => {
+      if (current < 20) return current + 1;
+      ui.notifications.warn("The service counter is full.");
+      return current;
+    });
   }
 }

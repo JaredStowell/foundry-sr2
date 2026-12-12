@@ -8493,6 +8493,24 @@ header.window-header.flexrow.draggable.resizable {
 }
 
 /* Follower leader display in header */
+.shadowrun2e .sr2-controller-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+
+.shadowrun2e .sr2-controller-row select {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.shadowrun2e .sr2-controller-row .open-leader {
+  width: auto;
+  flex: 0 0 auto;
+}
+
 .shadowrun2e .header-subrow.follower-leader {
   display: flex;
   align-items: center;
