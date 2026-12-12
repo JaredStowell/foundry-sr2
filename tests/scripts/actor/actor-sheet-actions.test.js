@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SR2Combat } from "../../../scripts/combat/sr2-combat.js";
 
@@ -42,8 +42,8 @@ function buildEvent({ itemId, rollType = "attack" }) {
   };
 }
 
-async function loadSheetClass() {
-  vi.resetModules();
+let SR2ActorSheet;
+beforeAll(async () => {
   globalThis.ActorSheet =
     globalThis.ActorSheet ||
     class ActorSheet {
@@ -55,9 +55,8 @@ async function loadSheetClass() {
         return {};
       }
     };
-  const module = await import("../../../scripts/actor/actor-sheet.js");
-  return module.SR2ActorSheet;
-}
+  ({ SR2ActorSheet } = await import("../../../scripts/actor/actor-sheet.js"));
+});
 
 describe("SR2ActorSheet action flows", () => {
   beforeEach(() => {
@@ -85,7 +84,6 @@ describe("SR2ActorSheet action flows", () => {
   });
 
   it("preserves rapid earned-karma clicks while an actor update is pending", async () => {
-    const SR2ActorSheet = await loadSheetClass();
     const actor = { system: { karma: { earned: 8 } } };
     actor.update = vi.fn(async (changes) => {
       await Promise.resolve();
@@ -110,7 +108,6 @@ describe("SR2ActorSheet action flows", () => {
   });
 
   it("allows another karma adjustment after a failed save", async () => {
-    const SR2ActorSheet = await loadSheetClass();
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const actor = { system: { karma: { earned: 9 } } };
     actor.update = vi
@@ -136,7 +133,6 @@ describe("SR2ActorSheet action flows", () => {
   });
 
   it("clamps earned-karma decrements at zero and ignores invalid adjustments", async () => {
-    const SR2ActorSheet = await loadSheetClass();
     const actor = { system: { karma: { earned: 0 } }, update: vi.fn(async () => {}) };
     const sheet = new SR2ActorSheet(actor);
     for (const adjust of ["-1", "invalid", "0"]) {
@@ -150,7 +146,6 @@ describe("SR2ActorSheet action flows", () => {
   });
 
   it("applies full-auto ranged profile damage and ammo consumption", async () => {
-    const SR2ActorSheet = await loadSheetClass();
 
     const linkedSkill = {
       id: "skill-1",
@@ -237,7 +232,6 @@ describe("SR2ActorSheet action flows", () => {
   });
 
   it("routes sheet initiative rolls through the active Encounter", async () => {
-    const SR2ActorSheet = await loadSheetClass();
 
     const token = { id: "token-initiative", actor: null, scene: { id: "scene-1" } };
     const actor = {
@@ -277,7 +271,6 @@ describe("SR2ActorSheet action flows", () => {
   });
 
   it("asks before rolling initiative outside an Encounter", async () => {
-    const SR2ActorSheet = await loadSheetClass();
 
     class FakeRoll {
       constructor(formula) {
@@ -331,7 +324,6 @@ describe("SR2ActorSheet action flows", () => {
   });
 
   it("resolves spell resistance, applies combat spell damage, and applies caster drain", async () => {
-    const SR2ActorSheet = await loadSheetClass();
 
     const spell = {
       id: "spell-1",
@@ -417,7 +409,6 @@ describe("SR2ActorSheet action flows", () => {
     ["resistance canceled", 2, 0, 0],
     ["target changed", 2, 0, 0],
   ])("resolves one Drain step after a cast (%s)", async (scenario, cast, resistance, damage) => {
-    const Sheet = await loadSheetClass();
     const spell = {
       id: "bolt",
       type: "spell",
@@ -438,7 +429,7 @@ describe("SR2ActorSheet action flows", () => {
     const target = makeActor("target", []);
     const token = { actor: target };
     game.user.targets = new Set([token]);
-    const sheet = Object.create(Sheet.prototype);
+    const sheet = Object.create(SR2ActorSheet.prototype);
     sheet.actor = caster;
     sheet._getHighestSorcerySkill = () => 6;
     if (scenario === "target save rejected")
@@ -488,7 +479,6 @@ describe("SR2ActorSheet action flows", () => {
   });
 
   it("skips resistance rolls for spells whose explicit target metadata is not resisted", async () => {
-    const SR2ActorSheet = await loadSheetClass();
 
     const spell = {
       id: "spell-detect-life",
@@ -556,7 +546,6 @@ describe("SR2ActorSheet action flows", () => {
   });
 
   it("applies critical-misfire drain TN when no spell target is selected", async () => {
-    const SR2ActorSheet = await loadSheetClass();
 
     const spell = {
       id: "spell-2",
@@ -613,7 +602,6 @@ describe("SR2ActorSheet action flows", () => {
     ["Heal", "10 - Essence", 7], ["Treat", "8 - Essence", 5],
     ["Treat", "", 5], ["Heal", "Willpower", 7],
   ])("uses the pre-healing wound and Essence for %s (%s)", async (name, target, tn) => {
-    const Sheet = await loadSheetClass();
     const spell = { id: "heal", name, type: "spell", system: {
       force: 6, class: "H", type: "M", target, drain: "(F/2)(Wound Level)",
     }};
@@ -623,7 +611,7 @@ describe("SR2ActorSheet action flows", () => {
     const patient = { name: "Patient", system: { attributes: { essence:{value:3}, willpower:{value:5} },
       health: { physical:{value:6}, stun:{value:10} } } };
     game.user.targets.add({actor:patient});
-    const sheet = new Sheet(caster);
+    const sheet = new SR2ActorSheet(caster);
     sheet._getHighestSorcerySkill = () => 5;
     sheet._showTargetNumberDialog = vi.fn(async () => {
       patient.system.health.physical.value = 1;
@@ -637,9 +625,8 @@ describe("SR2ActorSheet action flows", () => {
   });
 
   it.each(["[special]", "(F/2)(Wound Level)", "badM"])("leaves incomplete Drain pending for %s", async (drain) => {
-    const Sheet = await loadSheetClass();
     const spell = {id:"unusual", name:"Unusual", type:"spell", system:{force:6,drain}};
-    const sheet = new Sheet({items:createItemCollection([spell]),system:{attributes:{
+    const sheet = new SR2ActorSheet({items:createItemCollection([spell]),system:{attributes:{
       magic:{value:5},willpower:{value:4}}}});
     sheet._getHighestSorcerySkill = () => 4;
     sheet._showTargetNumberDialog = vi.fn(async () => ({rolled:true,rollResult:{successes:1}}));
@@ -652,12 +639,11 @@ describe("SR2ActorSheet action flows", () => {
     [2, 6, 0, "stun", 1], [3, 6, 2, "stun", 1], [6, 6, 0, "stun", 3],
     [7, 6, 2, "physical", 3], [13, 6, 0, "physical", 10],
   ])("stages Force %i Conjuring Drain against Charisma %i with %i hits",async (force, charisma, hits, track, boxes) => {
-    const Sheet = await loadSheetClass();
     const actor = createUpdatableEntity({items:createItemCollection([]), system:{
       attributes:{magic:{value:6},charisma:{value:charisma}},
       health:{stun:{value:0,max:10},physical:{value:0,max:10}},
     }});
-    const sheet = new Sheet(actor);
+    const sheet = new SR2ActorSheet(actor);
     sheet._promptConjuringDetails = async () => ({ok:true,spiritType:"Water",force});
     sheet._showTargetNumberDialog = vi.fn(async (_dice,_name,kind)=>({
       rolled:true,rollResult:{successes:kind === "drain" ? hits : 0},
@@ -670,12 +656,11 @@ describe("SR2ActorSheet action flows", () => {
   });
 
   it("blocks legacy spell and Conjuring actions on physical adepts, preserving astral Sorcery", async () => {
-    const Sheet = await loadSheetClass();
     const {sr2ExecuteActorItemAction} = await import("../../../scripts/actions/item-actions.js");
     const {sr2PrepareSkillRoll} = await import("../../../scripts/actions/skill-roll.js");
     const spell = { id:"legacy", type:"spell", system:{force:4}, update:vi.fn() };
     const actor = { items:createItemCollection([spell]), system:{ magic:{physicalAdept:true},attributes:{magic:{value:6}} } };
-    const sheet = new Sheet(actor);
+    const sheet = new SR2ActorSheet(actor);
     sheet._showTargetNumberDialog = vi.fn();
     sheet._promptConjuringDetails = vi.fn();
     sheet._getHighestSorcerySkill = () => 5;
@@ -696,7 +681,6 @@ describe("SR2ActorSheet action flows", () => {
   });
 
   it("includes power focus dice in magic attribute tests", async () => {
-    const SR2ActorSheet = await loadSheetClass();
 
     const actor = {
       id: "actor-power-focus",
@@ -731,8 +715,7 @@ describe("SR2ActorSheet action flows", () => {
   });
 
   it("prevents a stale focus or default attribute die from rolling against zero Magic", async () => {
-    const Sheet = await loadSheetClass();
-    const sheet = Object.create(Sheet.prototype);
+    const sheet = Object.create(SR2ActorSheet.prototype);
     sheet.actor = {
       system: { attributes: { magic: { value: 0, effective: 2 } } },
       items: createItemCollection([{ id: "spell", type: "spell", system: { force: 4 } }]),
@@ -750,7 +733,6 @@ describe("SR2ActorSheet action flows", () => {
   });
 
   it("adds matching specific and category focus dice to spellcasting and passes remaining dice to drain", async () => {
-    const SR2ActorSheet = await loadSheetClass();
 
     const spell = {
       id: "spell-focus",
@@ -859,7 +841,6 @@ describe("SR2ActorSheet action flows", () => {
   });
 
   it("adds matching spirit focus dice to conjuring and carries unused dice into drain resistance", async () => {
-    const SR2ActorSheet = await loadSheetClass();
 
     const spiritFocus = {
       id: "focus-spirit",
@@ -925,7 +906,6 @@ describe("SR2ActorSheet action flows", () => {
   });
 
   it("toggles spell lock state and reuses spell-lock sync to create and remove invisibility effects", async () => {
-    const SR2ActorSheet = await loadSheetClass();
 
     const spell = {
       id: "spell-lock-1",

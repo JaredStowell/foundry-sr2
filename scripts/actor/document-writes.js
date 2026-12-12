@@ -1,15 +1,25 @@
 import { sr2AuditIssue } from "../audit/history.js";
+import { sr2CoordinateEdit, SR2EditUnavailable } from "./edit-coordinator.js";
 
 // Share the queue between sheets, dialogs and hooks on this client. A token actor
 // is its own document even when it has the same base ID as a different actor.
 const pending = new WeakMap();
 
-export function sr2QueueActorEdit(actor, edit) {
+export function sr2QueueActorEdit(actor, edit, { shared = true } = {}) {
   const last = pending.get(actor) ?? Promise.resolve();
-  const next = last.then(
-    () => edit(),
-    () => edit(),
-  );
+  const run = async () => {
+    if (!shared) return edit();
+    try {
+      return await sr2CoordinateEdit(actor, edit);
+    } catch (error) {
+      if (!(error instanceof SR2EditUnavailable)) throw error;
+      const message = `${error.message} Check the current values and retry.`;
+      sr2AuditIssue(actor, "Edit canceled", message);
+      ui.notifications.warn(message);
+      return false;
+    }
+  };
+  const next = last.then(run, run);
   pending.set(actor, next);
   const clear = () => {
     if (pending.get(actor) === next) pending.delete(actor);
@@ -43,7 +53,11 @@ function sourceMismatch(document, requested) {
   for (const [key, expected] of requested) {
     if (
       !(key.startsWith("system.") || key.startsWith("flags.shadowrun2e.focusSpent.")) ||
-      !(Number.isFinite(expected) || typeof expected === "boolean" || key.startsWith("system.operation."))
+      !(
+        Number.isFinite(expected) ||
+        typeof expected === "boolean" ||
+        key.startsWith("system.operation.")
+      )
     )
       continue;
     const actual = foundry.utils.getProperty(source, key);

@@ -16,6 +16,7 @@
       "name": "Jared Stowell"
     }
   ],
+  "socket": true,
   "esmodules": ["scripts/shadowrun2e.js"],
   "styles": ["styles/shadowrun2e.css", "styles/compact-ui.css"],
   "languages": [

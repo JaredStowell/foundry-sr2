@@ -117,11 +117,12 @@ export class SR2ItemSheet extends ItemSheet {
   }
 
   async _updateObject(event, formData) {
-    const { actorUpdates: patch, acknowledge } = sr2PrepareSheetSubmit(
+    const { actorUpdates: patch, acknowledge, hasEdits } = sr2PrepareSheetSubmit(
       this._dirtyFields,
       event,
       formData,
     );
+    if (!hasEdits) return true;
     const item = this.item ?? this.object;
     const owner = item.parent ?? item;
     return sr2QueueActorEdit(owner, async () => {

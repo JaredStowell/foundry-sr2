@@ -63,7 +63,8 @@ export function sr2PrepareSheetSubmit(dirty, event, formData) {
     }
     if (id && !paths?.size) dirty.itemFields.delete(id);
   };
-  return { ...edits, acknowledge };
+  const hasEdits = Boolean(Object.keys(edits.actorUpdates).length || Object.keys(edits.itemUpdates).length);
+  return { ...edits, acknowledge, hasEdits };
 }
 
 export function sr2FilterUpdatesToDirtyFields({ actorUpdates = {}, itemUpdates = {}, dirty }) {

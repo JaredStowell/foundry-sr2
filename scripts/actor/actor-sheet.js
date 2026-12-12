@@ -3330,6 +3330,7 @@ export class SR2ActorSheet extends ActorSheet {
   /** @override */
   async _updateObject(event, formData) {
     const edits = sr2PrepareSheetSubmit(this._dirtyFields, event, formData);
+    if (!edits.hasEdits) return true;
     return sr2QueueActorEdit(this.actor, () => this._saveSheetChanges(edits));
   }
 

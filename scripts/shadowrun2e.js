@@ -36,6 +36,7 @@ import {
   sr2SyncFreeLanguageSkills,
 } from "./actor-creation.js";
 import { sr2EnhanceActorCreateDialog } from "./create-actor-dialog.js";
+import { registerActorEdits } from "./actor/edit-coordinator.js";
 import { registerEncounterHooks } from "./hooks/encounter.js";
 import { registerOperationHooks } from "./hooks/operation.js";
 import { registerPoolAutoRefreshHooks } from "./hooks/pool-auto-refresh.js";
@@ -944,6 +945,7 @@ class CharacterImportConfig extends FormApplication {
 /* -------------------------------------------- */
 
 Hooks.once("ready", async function () {
+  registerActorEdits();
   // Make sure Create Actor dialog enhancements work reliably across Foundry versions.
   try {
     installActorCreateDialogObserver(sr2EnhanceActorCreateDialog);

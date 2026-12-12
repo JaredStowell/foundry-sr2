@@ -178,11 +178,12 @@ export class SR2VehicleSheet extends ActorSheet {
 
   /** @override */
   async _updateObject(event, formData) {
-    const { actorUpdates, itemUpdates, acknowledge } = sr2PrepareSheetSubmit(
+    const { actorUpdates, itemUpdates, acknowledge, hasEdits } = sr2PrepareSheetSubmit(
       this._dirtyFields,
       event,
       formData,
     );
+    if (!hasEdits) return true;
     return sr2QueueActorEdit(this.actor, async () => {
       let confirmed = true;
       for (const [id, patch] of Object.entries(itemUpdates)) {

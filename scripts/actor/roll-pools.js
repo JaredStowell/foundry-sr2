@@ -98,7 +98,8 @@ export async function sr2RollWithPools(html, actor, pools, caps, roll) {
     if (requested) requests.push({ pool, requested });
   }
 
-  return sr2QueueActorEdit(actor, async () => {
+  const shared = requests.some(({ pool }) => pool.isActorPool || pool.focusId);
+  const execute = async () => {
     if (!sr2IsCurrentActor(actor)) {
       const message = "Token changed. Reopen the sheet before rolling.";
       sr2AuditIssue(actor, "Roll canceled", message);
@@ -148,7 +149,8 @@ export async function sr2RollWithPools(html, actor, pools, caps, roll) {
       ui.notifications.error(message);
       return { rolled: false };
     }
-  });
+  };
+  return sr2QueueActorEdit(actor, execute, { shared });
 }
 
 async function refundFailedRoll(actor, tracked) {
