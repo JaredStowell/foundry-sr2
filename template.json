@@ -59,6 +59,7 @@
           "max": 6
         },
         "essence": {
+          "otherLoss": 0,
           "value": 6,
           "min": 0,
           "max": 6
@@ -109,6 +110,10 @@
         "base": 2,
         "dice": 1,
         "current": 0
+      },
+      "operation": {
+        "mode": "physical",
+        "deckId": ""
       },
       "magic": {
         "awakened": false,
@@ -209,6 +214,7 @@
           "max": 6
         },
         "essence": {
+          "otherLoss": 0,
           "value": 6,
           "min": 0,
           "max": 6
@@ -259,6 +265,10 @@
         "base": 2,
         "dice": 1,
         "current": 0
+      },
+      "operation": {
+        "mode": "physical",
+        "deckId": ""
       },
       "magic": {
         "awakened": false,
@@ -361,6 +371,7 @@
           "max": 6
         },
         "essence": {
+          "otherLoss": 0,
           "value": 6,
           "min": 0,
           "max": 6
@@ -411,6 +422,10 @@
         "base": 2,
         "dice": 1,
         "current": 0
+      },
+      "operation": {
+        "mode": "physical",
+        "deckId": ""
       },
       "magic": {
         "awakened": false,
@@ -479,6 +494,7 @@
       }
     },
     "cyberdeck": {
+      "operatorId": "",
       "name": "",
       "model": "",
       "persona": 1,
@@ -513,6 +529,7 @@
       "biography": ""
     },
     "vehicle": {
+      "operatorId": "",
       "templates": ["base"],
       "model": "",
       "vehicleType": "ground",
@@ -823,6 +840,7 @@
       "category": "combat",
       "type": "mana",
       "range": "touch",
+      "target": "",
       "damage": "M",
       "duration": "instant",
       "drain": "2",

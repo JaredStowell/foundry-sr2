@@ -224,6 +224,16 @@ export function sr2ComputeInstalledCyberwareEssenceLoss(items) {
   );
 }
 
+// Imported Essence can include a loss beyond the implants in the inventory.
+// Track that remainder independently so an install or removal applies once.
+export function sr2EssenceSummary(essence, items) {
+  const base = Math.max(0, sr2CoerceNumberish(essence?.max ?? 6, 6));
+  const implants = sr2ComputeInstalledCyberwareEssenceLoss(items);
+  const loss = sr2Round2(implants + Math.max(0, sr2CoerceNumberish(essence?.otherLoss)));
+  const current = sr2Round2(Math.max(0, base - loss));
+  return { base, current, loss, available: current };
+}
+
 /**
  * SR2 bioware consumes Bio Index capacity based on installed bioware only.
  * Compute that centrally so sheet install checks and tests use the same rule.

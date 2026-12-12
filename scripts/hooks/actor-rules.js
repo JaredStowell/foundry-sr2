@@ -145,7 +145,7 @@ export function registerActorRuleHooks({ syncFreeLanguageSkills } = {}) {
   });
 
   Hooks.on("preCreateActor", function (actor, data, options, userId) {
-    if (!sr2IsSameUser(userId)) return;
+    if (!sr2IsSameUser(userId) || options?.sr2CharacterImport) return;
 
     const actorType = data?.type ?? actor.type;
     if (!SR2_CHARACTER_LIKE_TYPES.includes(actorType)) return;

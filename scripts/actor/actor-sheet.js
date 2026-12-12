@@ -63,7 +63,7 @@ import {
 } from "../rules/spell-resolution.js";
 import {
   sr2ComputeInstalledBiowareIndex,
-  sr2ComputeInstalledCyberwareEssenceLoss,
+  sr2EssenceSummary,
 } from "../rules/augmentation-effects.js";
 import {
   loadSkillsData,
@@ -494,29 +494,10 @@ export class SR2ActorSheet extends ActorSheet {
 
     const round2 = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
 
-    // Calculate essence loss from installed cyberware
-    const installedCyberware = cyberware.filter((c) => c.system.installed);
-    const totalEssenceLoss = round2(
-      installedCyberware.reduce((total, cyber) => {
-        return total + (parseFloat(cyber.system.essence) || 0);
-      }, 0),
-    );
-
-    // Calculate current essence (base essence - cyberware essence loss)
-    const baseEssence = Number(context.system?.attributes?.essence?.max) || 6;
-    const currentEssence = round2(Math.max(0, baseEssence - totalEssenceLoss));
-
-    // Avoid Document updates during getData/render; derived Essence is handled in SR2Actor.prepareDerivedData.
+    context.essenceData = sr2EssenceSummary(context.system?.attributes?.essence, cyberware);
     if (context.system?.attributes?.essence) {
-      context.system.attributes.essence.value = currentEssence;
+      context.system.attributes.essence.value = context.essenceData.current;
     }
-
-    context.essenceData = {
-      base: baseEssence,
-      current: currentEssence,
-      loss: totalEssenceLoss,
-      available: currentEssence,
-    };
 
     // Calculate total power points used for adept powers
     context.powerPointsUsed = adeptpowers.reduce((total, power) => {
@@ -3501,16 +3482,9 @@ export class SR2ActorSheet extends ActorSheet {
     try {
       if (isInstalling) {
         // Check if installing this cyberware would reduce essence below 0.1
-        const baseEssence = round2(this.actor.system.attributes.essence.max || 6);
-        const derivedEssence = round2(
-          baseEssence - sr2ComputeInstalledCyberwareEssenceLoss(this.actor.items),
-        );
-        const currentEssence = round2(
-          Math.min(
-            derivedEssence,
-            Number(this.actor.system.attributes.essence.value) || baseEssence,
-          ),
-        );
+        const essence = this.actor.system.attributes.essence;
+        const derivedEssence = sr2EssenceSummary(essence, this.actor.items).current;
+        const currentEssence = Math.min(derivedEssence, Number(essence.value ?? derivedEssence));
         const remainingEssence = round2(currentEssence - essenceCost);
 
         if (remainingEssence < 0.1) {
@@ -3598,7 +3572,7 @@ export class SR2ActorSheet extends ActorSheet {
         });
 
         // Bio Index limit is typically equal to Essence (rounded down)
-        const essenceValue = Math.floor(this.actor.system.attributes.essence.value || 6);
+        const essenceValue = Math.floor(this.actor.system.attributes.essence.value ?? 6);
         const remainingBioIndex = essenceValue - currentBioIndex;
 
         if (bioIndex > remainingBioIndex) {

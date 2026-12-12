@@ -1,11 +1,19 @@
 import {
   sr2ComputeKarmaPoolTotal,
+  sr2ParseFocusName,
   sr2InferCombatSpellDamageLevelFromName,
   sr2ComputeSkillRatingsFromAllocated,
   sr2GetRacialAttributeBounds,
   sr2GetRacialTraits,
   sr2InferFocusBondCostForGearItem,
 } from "./sr2-rules.js";
+import { sr2ImportRows, sr2ImportName } from "./import-assets.js";
+import {
+  sr2ImportSpecialists,
+  sr2ImportFocus,
+  sr2ImportedModifiers,
+} from "./import-specialists.js";
+import { sr2ComputeInstalledCyberwareEssenceLoss } from "./rules/augmentation-effects.js";
 
 const IMPORTED_ATTRIBUTE_KEYS = [
   "body",
@@ -144,7 +152,7 @@ function normalizeName(value) {
 }
 
 function isFiniteNumber(value) {
-  return Number.isFinite(Number(value));
+  return value != null && value !== "" && Number.isFinite(Number(value));
 }
 
 export function sr2ParseImportedInteger(value, fallback = 0) {
@@ -236,6 +244,18 @@ function mapImportedPriorities(priorities) {
 }
 
 function mapImportedCreationBudget(data) {
+  if (
+    data?.resourcesFinalized === true ||
+    /^(play|playing|career|finalized)$/i.test(data?.step ?? "")
+  ) {
+    return {
+      resourcesFinalized: true,
+      attributePoints: 0,
+      skillPoints: 0,
+      forcePoints: 0,
+      startingNuyen: 0,
+    };
+  }
   return {
     attributePoints: Number(data?.maxAttributePoints) || 0,
     skillPoints: Number(data?.maxSkillPoints) || 0,
@@ -254,7 +274,10 @@ function mapImportedCreationBudget(data) {
 function mapImportedMagicFlags(data) {
   const magicalChoice = getImportedStringField(data, "magicalChoice");
   const isPhysicalAdept = /physical adept/i.test(magicalChoice);
-  const awakened = Boolean(data?.magical || magicalChoice);
+  const awakened =
+    isPhysicalAdept ||
+    data?.magical === true ||
+    Boolean(magicalChoice && !/^(mundane|none)$/i.test(magicalChoice));
   const tradition =
     normalizeTraditionName(data?.magicalTradition?.name) ||
     normalizeTraditionName(data?.magicalTradition);
@@ -306,7 +329,14 @@ export function sr2BuildImportedBiography(data) {
   return lines.join("\n").trim();
 }
 
-export function sr2BuildImportedActorData(data) {
+export function sr2BuildImportedActorData(data, options = {}) {
+  const magic = mapImportedMagicFlags(data);
+  const items = options.items ?? sr2BuildImportedItemData(data);
+  const represented = sr2ImportedModifiers(items, magic.physicalAdept);
+  const hasInput = (key) =>
+    Object.keys(data?.attributes ?? {}).some(
+      (raw) => normalizeAttributeKey(raw) === key && isFiniteNumber(data.attributes[raw]),
+    );
   const metatype = normalizeMetatype(data?.race);
   const racialBounds = sr2GetRacialAttributeBounds(metatype);
   const traits = sr2GetRacialTraits(metatype);
@@ -316,11 +346,30 @@ export function sr2BuildImportedActorData(data) {
     let finalValue = getImportedAttributeValue(data?.attributes, attributeKey);
 
     for (const bonusPath of IMPORTED_BONUS_PATHS) {
-      finalValue += getImportedAttributeValue(data?.[bonusPath], attributeKey);
+      const bonus = getImportedAttributeValue(data?.[bonusPath], attributeKey);
+      const matched = represented[bonusPath]?.[attributeKey] || 0;
+      const overlap =
+        Math.sign(matched) === Math.sign(bonus)
+          ? Math.sign(bonus) * Math.min(Math.abs(matched), Math.abs(bonus))
+          : 0;
+      finalValue += bonus - overlap;
     }
 
     if (attributeKey === "essence") {
-      attributes.essence = { value: Math.max(0, finalValue || 6), min: 0, max: 6 };
+      const installed = sr2ComputeInstalledCyberwareEssenceLoss(items);
+      const ceiling = Math.max(0, 6 - installed);
+      const reported = hasInput("essence") ? Math.max(0, finalValue) : 6;
+      const value = Number(Math.min(ceiling, reported).toFixed(2));
+      const otherLoss = Number(Math.max(0, ceiling - value).toFixed(2));
+      attributes.essence = { value, min: 0, max: 6, otherLoss };
+      if (reported < 6 && reported > ceiling + 0.001)
+        options.warnings?.push(
+          "Recorded Essence exceeds the installed limit. Check cyberware costs.",
+        );
+      if (otherLoss > 0)
+        options.warnings?.push(
+          `Preserved ${otherLoss} additional Essence loss outside the implant list.`,
+        );
       continue;
     }
 
@@ -344,11 +393,7 @@ export function sr2BuildImportedActorData(data) {
     };
   }
 
-  const magic = mapImportedMagicFlags(data);
-  const hasMagicInput = Object.keys(data?.attributes ?? {}).some(
-    (key) => normalizeAttributeKey(key) === "magic",
-  );
-  if (magic.awakened && !hasMagicInput && !attributes.magic.value) attributes.magic.value = 6;
+  if (magic.awakened && !hasInput("magic") && !attributes.magic.value) attributes.magic.value = 6;
   const initiativeBase = Number(attributes.reaction?.value) || 1;
   const earnedKarma = Math.max(0, Math.floor(Number(data?.karma) || 0));
   const karmaPoolBase = Math.max(0, Math.floor(Number(data?.karmaPool) || 0));
@@ -357,6 +402,7 @@ export function sr2BuildImportedActorData(data) {
   return {
     name: getImportedStringField(data, "street_name", "name") || "Imported Character",
     type: "character",
+    flags: { shadowrun2e: { prioritiesApplied: true, metatypeBaselineApplied: true } },
     img: "icons/svg/mystery-man.svg",
     system: {
       attributes,
@@ -381,7 +427,7 @@ export function sr2BuildImportedActorData(data) {
       magic,
       karma: {
         earned: earnedKarma,
-        spent: 0,
+        spent: Math.max(0, Math.trunc(Number(data?.karmaSpent ?? data?.spentKarma) || 0)),
       },
       priorities: mapImportedPriorities(data?.priorities),
       creation: mapImportedCreationBudget(data),
@@ -763,7 +809,16 @@ export function sr2BuildImportedItemData(data, options = {}) {
 
   items.push(...sr2BuildImportedSkillItems(data?.skills, skillCatalog));
 
-  for (const gear of Array.isArray(data?.gear) ? data.gear : []) {
+  for (const gear of sr2ImportRows(data?.gear)) {
+    if (!sr2ImportName(gear)) {
+      options.warnings?.push("Skipped unnamed gear.");
+      continue;
+    }
+    if (sr2ParseFocusName(sr2ImportName(gear)) || /focus$/i.test(sr2ImportName(gear))) {
+      const focus = sr2ImportFocus(gear, sr2BuildImportedGearItem(gear), options);
+      if (focus) items.push(focus);
+      continue;
+    }
     const kind = sr2InferImportedGearKind(gear);
     if (kind === "armor") {
       items.push(sr2BuildImportedArmorItem(gear));
@@ -773,7 +828,7 @@ export function sr2BuildImportedItemData(data, options = {}) {
       items.push(sr2BuildImportedWeaponItem(gear, getImportedStringField(gear, "Type")));
       continue;
     }
-    items.push(sr2BuildImportedGearItem(gear));
+    items.push(sr2BuildImportedGearItem({ ...gear, Name: sr2ImportName(gear) }));
   }
 
   for (const weapon of Array.isArray(data?.weapons) ? data.weapons : []) {
@@ -781,9 +836,12 @@ export function sr2BuildImportedItemData(data, options = {}) {
     items.push(sr2BuildImportedWeaponItem(weapon, getImportedStringField(weapon, "Type")));
   }
 
-  for (const spell of Array.isArray(data?.spells) ? data.spells : []) {
-    const name = getImportedStringField(spell, "Name");
-    if (!name) continue;
+  for (const spell of sr2ImportRows(data?.spells)) {
+    const name = sr2ImportName(spell);
+    if (!name) {
+      options.warnings?.push("Skipped unnamed spell.");
+      continue;
+    }
     const importedRange = getImportedStringField(spell, "Range");
     const importedTarget = getImportedStringField(spell, "Target");
     items.push({
@@ -798,7 +856,10 @@ export function sr2BuildImportedItemData(data, options = {}) {
         drain: getImportedStringField(spell, "Drain") || "2",
         damage: sr2InferCombatSpellDamageLevelFromName(name, { fallback: "M" }),
         duration: inferImportedSpellDuration(spell?.Duration),
-        force: sr2ParseImportedInteger(spell?.Rating, 1),
+        force: Math.max(
+          1,
+          sr2ParseImportedInteger(spell?.Rating ?? spell?.Force ?? spell?.force, 1),
+        ),
         class: getImportedStringField(spell, "Class") || "C",
         description: buildImportedSpellDescription(spell),
         quantity: 1,
@@ -809,8 +870,11 @@ export function sr2BuildImportedItemData(data, options = {}) {
   }
 
   for (const power of Array.isArray(data?.powers) ? data.powers : []) {
-    const name = getImportedStringField(power, "Name");
-    if (!name) continue;
+    const name = sr2ImportName(power);
+    if (!name) {
+      options.warnings?.push("Skipped unnamed adept power.");
+      continue;
+    }
     items.push({
       name,
       type: "adeptpower",
@@ -831,11 +895,12 @@ export function sr2BuildImportedItemData(data, options = {}) {
     });
   }
 
+  items.push(...sr2ImportSpecialists(data, options));
   return items;
 }
 
 export function sr2BuildImportedContactActorData(contact, { characterName, leaderId } = {}) {
-  const name = getImportedStringField(contact, "Name");
+  const name = sr2ImportName(contact);
   if (!name) return null;
 
   return {
@@ -881,6 +946,10 @@ export function sr2BuildImportedContactActorData(contact, { characterName, leade
         skin: "",
         concept: getImportedStringField(contact, "Archtype") || "Contact",
         leaderId: leaderId ?? "",
+        contactLevel: Math.max(
+          1,
+          Math.min(3, sr2ParseImportedInteger(contact?.Level ?? contact?.level, 1)),
+        ),
         traits: sr2GetRacialTraits("human"),
       },
       health: {

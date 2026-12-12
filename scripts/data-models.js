@@ -113,7 +113,7 @@ const SR2_CHARACTER_BASE_DEFAULTS = {
     charisma: { value: 0, min: 0, max: 6 },
     intelligence: { value: 0, min: 0, max: 6 },
     willpower: { value: 0, min: 0, max: 6 },
-    essence: { value: 6, min: 0, max: 6 },
+    essence: { value: 6, min: 0, max: 6, otherLoss: 0 },
     magic: { value: 0, min: 0, max: 6 },
     reaction: { value: 0, min: 0, max: 12 },
   },
@@ -127,6 +127,7 @@ const SR2_CHARACTER_BASE_DEFAULTS = {
     astral: { current: 0, max: 0 },
   },
   initiative: { base: 2, dice: 1, current: 0 },
+  operation: { mode: "physical", deckId: "" },
   magic: { awakened: false, physicalAdept: false, tradition: "" },
   karma: { earned: 0, spent: 0 },
   resources: {
@@ -214,6 +215,7 @@ export const SR2_ACTOR_SYSTEM_DEFAULTS = {
     details: { leaderId: "" },
   }),
   cyberdeck: {
+    operatorId: "",
     name: "",
     model: "",
     persona: 1,
@@ -232,6 +234,7 @@ export const SR2_ACTOR_SYSTEM_DEFAULTS = {
     biography: "",
   },
   vehicle: sr2MergeDefaults(SR2_ACTOR_BASE_DEFAULTS, {
+    operatorId: "",
     model: "",
     vehicleType: "ground",
     handling: { on: 0, off: 0 },
@@ -328,6 +331,7 @@ export const SR2_ITEM_SYSTEM_DEFAULTS = {
     category: "combat",
     type: "mana",
     range: "touch",
+    target: "",
     damage: "M",
     duration: "instant",
     drain: "2",

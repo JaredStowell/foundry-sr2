@@ -11,7 +11,7 @@ import {
 import {
   sr2ControlRigLevel,
   sr2ComputeInstalledBiowareIndex,
-  sr2ComputeInstalledCyberwareEssenceLoss,
+  sr2EssenceSummary,
   sr2ParseAugmentationModifierString,
 } from "../rules/augmentation-effects.js";
 import { sr2GetInitiativeTerms } from "../rules/initiative.js";
@@ -86,11 +86,7 @@ export class SR2Actor extends Actor {
     const attrs = systemData.attributes;
     if (!attrs?.essence) return;
 
-    const baseEssence = Number(attrs.essence.max) || 6;
-    const totalEssenceLoss = sr2ComputeInstalledCyberwareEssenceLoss(this.items);
-
-    attrs.essence.value =
-      Math.round((Math.max(0, baseEssence - totalEssenceLoss) + Number.EPSILON) * 100) / 100;
+    attrs.essence.value = sr2EssenceSummary(attrs.essence, this.items).current;
   }
 
   _prepareMagicRating({ attributes, magic }) {

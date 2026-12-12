@@ -348,6 +348,10 @@ describe("SR2CharacterImporter", () => {
     );
 
     expect(result).toBe(actor);
+    expect(ui.notifications.warn).toHaveBeenCalledWith(
+      expect.stringContaining("Created 0 of"),
+      expect.anything(),
+    );
     expect(globalThis.Actor.create).toHaveBeenCalled();
     expect(actor.createEmbeddedDocuments).toHaveBeenCalledTimes(1);
     const [documentName, documents] = actor.createEmbeddedDocuments.mock.calls[0];

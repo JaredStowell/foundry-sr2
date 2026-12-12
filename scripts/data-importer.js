@@ -8,6 +8,7 @@ import {
 } from "./sr2-rules.js";
 import { sr2BuildAugmentationSystemData } from "./rules/augmentation-effects.js";
 import { sr2LogDebug } from "./utils/logger.js";
+import { sr2BuildDeckActor, sr2BuildVehicleActor } from "./import-assets.js";
 
 export class SR2DataImporter {
   /**
@@ -34,33 +35,35 @@ export class SR2DataImporter {
       ui.notifications.info("Shadowrun 2E data imported successfully!");
     } catch (error) {
       console.error("SR2E | Data import failed:", error);
-      ui.notifications.error("Failed to import Shadowrun 2E data");
+      throw error;
     }
   }
 
   static async _replaceCompendiumDocuments(pack, documents, documentType = "Item") {
-    if (!pack) return;
-
+    if (!pack || !documents?.length || documents.some((doc) => !doc.name?.trim())) {
+      throw new Error("Missing pack or invalid source data. Existing entries were kept.");
+    }
+    const DocumentClass = documentType === "Actor" ? Actor : Item;
+    const options = { pack: pack.collection };
     const wasLocked = Boolean(pack.locked);
     if (wasLocked) await pack.configure({ locked: false });
-
     try {
       const existing = await pack.getDocuments();
-      const existingIds = existing.map((doc) => doc.id).filter(Boolean);
-      if (existingIds.length) {
-        if (documentType === "Actor") {
-          await Actor.deleteDocuments(existingIds, { pack: pack.collection });
-        } else {
-          await Item.deleteDocuments(existingIds, { pack: pack.collection });
-        }
+      const oldIds = new Set(existing.map((doc) => doc.id).filter(Boolean));
+      // Stage new records before removing anything. If creation fails, the
+      // original catalog remains available even when a hook canceled some rows.
+      const created = await DocumentClass.createDocuments(documents, options);
+      const staged = new Set(
+        (created ?? []).map((doc) => doc?.id).filter((id) => id && !oldIds.has(id)),
+      );
+      if (staged.size !== documents.length) {
+        if (staged.size) await DocumentClass.deleteDocuments([...staged], options);
+        throw new Error("Incomplete replacement. Original entries retained.");
       }
-
-      if (documents.length) {
-        if (documentType === "Actor") {
-          await Actor.createDocuments(documents, { pack: pack.collection });
-        } else {
-          await Item.createDocuments(documents, { pack: pack.collection });
-        }
+      if (oldIds.size) {
+        const removed = await DocumentClass.deleteDocuments([...oldIds], options);
+        if (removed?.length !== oldIds.size)
+          throw new Error("Check the pack for duplicate records.");
       }
     } finally {
       if (wasLocked) await pack.configure({ locked: true });
@@ -72,15 +75,13 @@ export class SR2DataImporter {
    */
   static async importCyberware() {
     const pack = game.packs.get("shadowrun2e.cyberware");
-    if (!pack) {
-      console.warn("SR2E | Cyberware compendium not found");
-      return;
-    }
+    if (!pack) throw new Error("SR2E | Cyberware compendium not found");
 
     sr2LogDebug("Importing cyberware...");
 
     try {
       const response = await fetch("/systems/shadowrun2e/data/cyberware.json");
+      if (!response.ok) throw new Error(String(response.status));
       const data = await response.json();
 
       const items = [];
@@ -116,12 +117,8 @@ export class SR2DataImporter {
 
       await this._replaceCompendiumDocuments(pack, items, "Item");
       sr2LogDebug(`Successfully created ${items.length} cyberware items`);
-
-      // Verify items were added to pack
-      const packContents = await pack.getDocuments();
-      sr2LogDebug(`Pack now contains ${packContents.length} items`);
     } catch (error) {
-      console.error("SR2E | Failed to import cyberware:", error);
+      throw new Error("Failed to import cyberware", { cause: error });
     }
   }
 
@@ -130,15 +127,13 @@ export class SR2DataImporter {
    */
   static async importBioware() {
     const pack = game.packs.get("shadowrun2e.bioware");
-    if (!pack) {
-      console.warn("SR2E | Bioware compendium not found");
-      return;
-    }
+    if (!pack) throw new Error("SR2E | Bioware compendium not found");
 
     sr2LogDebug("Importing bioware...");
 
     try {
       const response = await fetch("/systems/shadowrun2e/data/bioware.json");
+      if (!response.ok) throw new Error(String(response.status));
       const data = await response.json();
 
       const items = [];
@@ -172,7 +167,7 @@ export class SR2DataImporter {
       await this._replaceCompendiumDocuments(pack, items, "Item");
       sr2LogDebug(`Imported ${items.length} bioware items`);
     } catch (error) {
-      console.error("SR2E | Failed to import bioware:", error);
+      throw new Error("Failed to import bioware", { cause: error });
     }
   }
 
@@ -181,15 +176,13 @@ export class SR2DataImporter {
    */
   static async importSpells() {
     const pack = game.packs.get("shadowrun2e.spells");
-    if (!pack) {
-      console.warn("SR2E | Spells compendium not found");
-      return;
-    }
+    if (!pack) throw new Error("SR2E | Spells compendium not found");
 
     sr2LogDebug("Importing spells...");
 
     try {
       const response = await fetch("/systems/shadowrun2e/data/spells.json");
+      if (!response.ok) throw new Error(String(response.status));
       const data = await response.json();
 
       const items = [];
@@ -222,7 +215,7 @@ export class SR2DataImporter {
       await this._replaceCompendiumDocuments(pack, items, "Item");
       sr2LogDebug(`Imported ${items.length} spells`);
     } catch (error) {
-      console.error("SR2E | Failed to import spells:", error);
+      throw new Error("Failed to import spells", { cause: error });
     }
   }
 
@@ -231,15 +224,13 @@ export class SR2DataImporter {
    */
   static async importAdeptPowers() {
     const pack = game.packs.get("shadowrun2e.adeptpowers");
-    if (!pack) {
-      console.warn("SR2E | Adept Powers compendium not found");
-      return;
-    }
+    if (!pack) throw new Error("SR2E | Adept Powers compendium not found");
 
     sr2LogDebug("Importing adept powers...");
 
     try {
       const response = await fetch("/systems/shadowrun2e/data/AdeptPowers.json");
+      if (!response.ok) throw new Error(String(response.status));
       const data = await response.json();
 
       const items = [];
@@ -269,7 +260,7 @@ export class SR2DataImporter {
       await this._replaceCompendiumDocuments(pack, items, "Item");
       sr2LogDebug(`Imported ${items.length} adept powers`);
     } catch (error) {
-      console.error("SR2E | Failed to import adept powers:", error);
+      throw new Error("Failed to import adept powers", { cause: error });
     }
   }
 
@@ -278,15 +269,13 @@ export class SR2DataImporter {
    */
   static async importSkills() {
     const pack = game.packs.get("shadowrun2e.skills");
-    if (!pack) {
-      console.warn("SR2E | Skills compendium not found");
-      return;
-    }
+    if (!pack) throw new Error("SR2E | Skills compendium not found");
 
     sr2LogDebug("Importing skills...");
 
     try {
       const response = await fetch("/systems/shadowrun2e/data/skills.json");
+      if (!response.ok) throw new Error(String(response.status));
       const data = await response.json();
 
       const items = [];
@@ -342,7 +331,7 @@ export class SR2DataImporter {
       await this._replaceCompendiumDocuments(pack, items, "Item");
       sr2LogDebug(`Imported ${items.length} skill items`);
     } catch (error) {
-      console.error("SR2E | Failed to import skills:", error);
+      throw new Error("Failed to import skills", { cause: error });
     }
   }
 
@@ -351,59 +340,23 @@ export class SR2DataImporter {
    */
   static async importCyberdecks() {
     const pack = game.packs.get("shadowrun2e.cyberdecks");
-    if (!pack) {
-      console.warn("SR2E | Cyberdecks compendium not found");
-      return;
-    }
+    if (!pack) throw new Error("SR2E | Cyberdecks compendium not found");
 
     sr2LogDebug("Importing cyberdecks...");
 
     try {
       const response = await fetch("/systems/shadowrun2e/data/cyberdeck.json");
+      if (!response.ok) throw new Error(String(response.status));
       const data = await response.json();
 
       const actors = [];
 
-      for (const deck of data) {
-        const actorData = {
-          name: deck.Name.trim(),
-          type: "cyberdeck",
-          img: "systems/shadowrun2e/icons/cyberdeck.png",
-          system: {
-            model: deck.Name.trim(),
-            persona: deck.Persona,
-            hardening: deck.Hardening,
-            memory: {
-              total: deck.Memory,
-              used: 0,
-            },
-            storage: {
-              total: deck.Storage,
-              used: 0,
-            },
-            load: deck.Load,
-            ioSpeed: deck["I/O Speed"],
-            responseIncrease: deck["Response Increase"],
-            damage: {
-              icon: {
-                value: 0,
-                max: 10,
-              },
-            },
-            cost: deck.Cost,
-            streetIndex: parseFloat(deck["Street Index"]),
-            availability: deck.Availability,
-            bookPage: deck.BookPage,
-            biography: `Model: ${deck.Name}\nPersona: ${deck.Persona}\nHardening: ${deck.Hardening}\nMemory: ${deck.Memory} MP\nStorage: ${deck.Storage} MP\nLoad: ${deck.Load}\nI/O Speed: ${deck["I/O Speed"]}\nResponse Increase: ${deck["Response Increase"]}\nCost: ¥${deck.Cost}\nAvailability: ${deck.Availability}\nSource: ${deck.BookPage}`,
-          },
-        };
-        actors.push(actorData);
-      }
+      for (const deck of data) actors.push(sr2BuildDeckActor(deck));
 
       await this._replaceCompendiumDocuments(pack, actors, "Actor");
       sr2LogDebug(`Imported ${actors.length} cyberdeck actors`);
     } catch (error) {
-      console.error("SR2E | Failed to import cyberdecks:", error);
+      throw new Error("Failed to import cyberdecks", { cause: error });
     }
   }
 
@@ -412,134 +365,23 @@ export class SR2DataImporter {
    */
   static async importVehicles() {
     const pack = game.packs.get("shadowrun2e.vehicles");
-    if (!pack) {
-      console.warn("SR2E | Vehicles compendium not found");
-      return;
-    }
+    if (!pack) throw new Error("SR2E | Vehicles compendium not found");
 
     sr2LogDebug("Importing vehicles...");
 
     try {
       const response = await fetch("/systems/shadowrun2e/data/vehicles.json");
+      if (!response.ok) throw new Error(String(response.status));
       const data = await response.json();
 
       const actors = [];
 
-      for (const vehicle of data) {
-        // Parse handling (format: "3/4" or "3")
-        let handlingOn = 0,
-          handlingOff = 0;
-        if (vehicle.Handling) {
-          const handlingParts = vehicle.Handling.toString().split("/");
-          handlingOn = parseInt(handlingParts[0]) || 0;
-          handlingOff = parseInt(handlingParts[1]) || handlingOn;
-        }
-
-        // Parse speed/accel (format: "120/8")
-        let speed = 0,
-          accel = 0;
-        if (vehicle["Speed/Accel"]) {
-          const speedParts = vehicle["Speed/Accel"].toString().split("/");
-          speed = parseInt(speedParts[0]) || 0;
-          accel = parseInt(speedParts[1]) || 0;
-        }
-
-        // Parse body/armor (format: "3/2")
-        let body = 0,
-          armor = 0;
-        if (vehicle["Body/Armor"]) {
-          const bodyParts = vehicle["Body/Armor"].toString().split("/");
-          body = parseInt(bodyParts[0]) || 0;
-          armor = parseInt(bodyParts[1]) || 0;
-        }
-
-        // Parse sig/autonav (format: "2/3" or "2/-")
-        let sig = 0,
-          autonav = 0;
-        if (vehicle["Sig/Autonav"]) {
-          const sigParts = vehicle["Sig/Autonav"].toString().split("/");
-          sig = parseInt(sigParts[0]) || 0;
-          autonav = sigParts[1] === "-" ? 0 : parseInt(sigParts[1]) || 0;
-        }
-
-        // Parse pilot/sensor (format: "2/1" or "-/1")
-        let pilot = 0,
-          sensor = 0;
-        if (vehicle["Pilot/Sensor"]) {
-          const pilotParts = vehicle["Pilot/Sensor"].toString().split("/");
-          pilot = pilotParts[0] === "-" ? 0 : parseInt(pilotParts[0]) || 0;
-          sensor = parseInt(pilotParts[1]) || 0;
-        }
-
-        // Parse cargo/load (format: "12/110")
-        let cargo = 0,
-          load = 0;
-        if (vehicle["Cargo/Load"]) {
-          const cargoParts = vehicle["Cargo/Load"].toString().split("/");
-          cargo = parseInt(cargoParts[0]) || 0;
-          load = parseInt(cargoParts[1]) || 0;
-        }
-
-        // Determine vehicle type based on name and characteristics
-        let vehicleType = "ground";
-        const name = vehicle.name.toLowerCase();
-        if (
-          name.includes("aircraft") ||
-          name.includes("helicopter") ||
-          name.includes("plane") ||
-          name.includes("vtol")
-        ) {
-          vehicleType = "air";
-        } else if (
-          name.includes("boat") ||
-          name.includes("ship") ||
-          name.includes("marine") ||
-          name.includes("hydrofoil")
-        ) {
-          vehicleType = "water";
-        }
-
-        const actorData = {
-          name: vehicle.name.trim(),
-          type: "vehicle",
-          img: "systems/shadowrun2e/icons/vehicle.png",
-          system: {
-            model: vehicle.name.trim(),
-            vehicleType: vehicleType,
-            handling: {
-              on: handlingOn,
-              off: handlingOff,
-            },
-            speed: speed,
-            accel: accel,
-            body: body,
-            armor: armor,
-            sig: sig,
-            autonav: autonav,
-            pilot: pilot,
-            sensor: sensor,
-            cargo: cargo,
-            load: load,
-            seating: vehicle.Seating || "",
-            cost: parseInt(vehicle["$Cost"]?.toString().replace(/[^\d]/g, "")) || 0,
-            availability: vehicle.Availability || "",
-            streetIndex: parseFloat(vehicle["Street Index"]) || 1.0,
-            notes: vehicle.Notes || "",
-            bookPage: vehicle["Book.Page"] || "",
-            health: {
-              value: 0,
-              max: 10,
-            },
-            biography: `Model: ${vehicle.name}\nHandling: ${vehicle.Handling}\nSpeed/Accel: ${vehicle["Speed/Accel"]}\nBody/Armor: ${vehicle["Body/Armor"]}\nSig/Autonav: ${vehicle["Sig/Autonav"]}\nPilot/Sensor: ${vehicle["Pilot/Sensor"]}\nCargo/Load: ${vehicle["Cargo/Load"]}\nSeating: ${vehicle.Seating}\nCost: ${vehicle["$Cost"]}\nAvailability: ${vehicle.Availability}\nStreet Index: ${vehicle["Street Index"]}\nNotes: ${vehicle.Notes}\nSource: ${vehicle["Book.Page"]}`,
-          },
-        };
-        actors.push(actorData);
-      }
+      for (const vehicle of data) actors.push(sr2BuildVehicleActor(vehicle));
 
       await this._replaceCompendiumDocuments(pack, actors, "Actor");
       sr2LogDebug(`Imported ${actors.length} vehicle actors`);
     } catch (error) {
-      console.error("SR2E | Failed to import vehicles:", error);
+      throw new Error("Failed to import vehicles", { cause: error });
     }
   }
 
@@ -548,115 +390,23 @@ export class SR2DataImporter {
    */
   static async importDrones() {
     const pack = game.packs.get("shadowrun2e.drones");
-    if (!pack) {
-      console.warn("SR2E | Drones compendium not found");
-      return;
-    }
+    if (!pack) throw new Error("SR2E | Drones compendium not found");
 
     sr2LogDebug("Importing drones...");
 
     try {
       const response = await fetch("/systems/shadowrun2e/data/drones.json");
+      if (!response.ok) throw new Error(String(response.status));
       const data = await response.json();
 
       const actors = [];
 
-      for (const drone of data) {
-        // Parse handling (format: "3/4" or "3")
-        let handlingOn = 0,
-          handlingOff = 0;
-        if (drone.Handling) {
-          const handlingParts = drone.Handling.toString().split("/");
-          handlingOn = parseInt(handlingParts[0]) || 0;
-          handlingOff = parseInt(handlingParts[1]) || handlingOn;
-        }
-
-        // Parse speed/accel (format: "120/8")
-        let speed = 0,
-          accel = 0;
-        if (drone["Speed/Accel"]) {
-          const speedParts = drone["Speed/Accel"].toString().split("/");
-          speed = parseInt(speedParts[0]) || 0;
-          accel = parseInt(speedParts[1]) || 0;
-        }
-
-        // Parse body/armor (format: "3/2")
-        let body = 0,
-          armor = 0;
-        if (drone["Body/Armor"]) {
-          const bodyParts = drone["Body/Armor"].toString().split("/");
-          body = parseInt(bodyParts[0]) || 0;
-          armor = parseInt(bodyParts[1]) || 0;
-        }
-
-        // Parse sig/autonav (format: "2/3" or "2/-")
-        let sig = 0,
-          autonav = 0;
-        if (drone["Sig/Autonav"]) {
-          const sigParts = drone["Sig/Autonav"].toString().split("/");
-          sig = parseInt(sigParts[0]) || 0;
-          autonav = sigParts[1] === "-" ? 0 : parseInt(sigParts[1]) || 0;
-        }
-
-        // Parse pilot/sensor (format: "2/1" or "-/1")
-        let pilot = 0,
-          sensor = 0;
-        if (drone["Pilot/Sensor"]) {
-          const pilotParts = drone["Pilot/Sensor"].toString().split("/");
-          pilot = pilotParts[0] === "-" ? 0 : parseInt(pilotParts[0]) || 0;
-          sensor = parseInt(pilotParts[1]) || 0;
-        }
-
-        // Parse cargo/load (format: "12/110")
-        let cargo = 0,
-          load = 0;
-        if (drone["Cargo/Load"]) {
-          const cargoParts = drone["Cargo/Load"].toString().split("/");
-          cargo = parseInt(cargoParts[0]) || 0;
-          load = parseInt(cargoParts[1]) || 0;
-        }
-
-        const actorData = {
-          name: drone.name.trim(),
-          type: "vehicle",
-          img: "systems/shadowrun2e/icons/drone.png",
-          system: {
-            model: drone.name.trim(),
-            vehicleType: "drone",
-            handling: {
-              on: handlingOn,
-              off: handlingOff,
-            },
-            speed: speed,
-            accel: accel,
-            body: body,
-            armor: armor,
-            sig: sig,
-            autonav: autonav,
-            pilot: pilot,
-            sensor: sensor,
-            cargo: cargo,
-            load: load,
-            seating: drone.Seating || "-",
-            cost: parseInt(drone["$Cost"]?.toString().replace(/[^\d]/g, "")) || 0,
-            availability: drone.Availability || "",
-            streetIndex: parseFloat(drone["Street Index"]) || 1.0,
-            notes: drone.Notes || "",
-            bookPage: drone["Book.Page"] || "",
-            health: {
-              value: 0,
-              max: 10,
-            },
-            biography: `Model: ${drone.name}\nHandling: ${drone.Handling}\nSpeed/Accel: ${drone["Speed/Accel"]}\nBody/Armor: ${drone["Body/Armor"]}\nSig/Autonav: ${drone["Sig/Autonav"]}\nPilot/Sensor: ${drone["Pilot/Sensor"]}\nCargo/Load: ${drone["Cargo/Load"]}\nSeating: ${drone.Seating}\nCost: ${drone["$Cost"]}\nAvailability: ${drone.Availability}\nStreet Index: ${drone["Street Index"]}\nNotes: ${drone.Notes}\nSource: ${drone["Book.Page"]}`,
-          },
-        };
-        actors.push(actorData);
-      }
+      for (const drone of data) actors.push(sr2BuildVehicleActor(drone, true));
 
       await this._replaceCompendiumDocuments(pack, actors, "Actor");
       sr2LogDebug(`Imported ${actors.length} drone actors`);
     } catch (error) {
-      console.error("SR2E | Failed to import drones:", error);
+      throw new Error("Failed to import drones", { cause: error });
     }
   }
 
@@ -665,15 +415,13 @@ export class SR2DataImporter {
    */
   static async importPrograms() {
     const pack = game.packs.get("shadowrun2e.programs");
-    if (!pack) {
-      console.warn("SR2E | Programs compendium not found");
-      return;
-    }
+    if (!pack) throw new Error("SR2E | Programs compendium not found");
 
     sr2LogDebug("Importing programs...");
 
     try {
       const response = await fetch("/systems/shadowrun2e/data/programs.json");
+      if (!response.ok) throw new Error(String(response.status));
       const data = await response.json();
 
       const items = [];
@@ -705,7 +453,7 @@ export class SR2DataImporter {
       await this._replaceCompendiumDocuments(pack, items, "Item");
       sr2LogDebug(`Imported ${items.length} programs`);
     } catch (error) {
-      console.error("SR2E | Failed to import programs:", error);
+      throw new Error("Failed to import programs", { cause: error });
     }
   }
 
@@ -714,15 +462,13 @@ export class SR2DataImporter {
    */
   static async importVRPrograms() {
     const pack = game.packs.get("shadowrun2e.vrprograms");
-    if (!pack) {
-      console.warn("SR2E | VR Programs compendium not found");
-      return;
-    }
+    if (!pack) throw new Error("SR2E | VR Programs compendium not found");
 
     sr2LogDebug("Importing VR programs...");
 
     try {
       const response = await fetch("/systems/shadowrun2e/data/VirtualRealityPrograms.json");
+      if (!response.ok) throw new Error(String(response.status));
       const data = await response.json();
 
       const items = [];
@@ -754,7 +500,7 @@ export class SR2DataImporter {
       await this._replaceCompendiumDocuments(pack, items, "Item");
       sr2LogDebug(`Imported ${items.length} VR programs`);
     } catch (error) {
-      console.error("SR2E | Failed to import VR programs:", error);
+      throw new Error("Failed to import VR programs", { cause: error });
     }
   }
 
@@ -763,15 +509,13 @@ export class SR2DataImporter {
    */
   static async importGear() {
     const pack = game.packs.get("shadowrun2e.gear");
-    if (!pack) {
-      console.warn("SR2E | Gear compendium not found");
-      return;
-    }
+    if (!pack) throw new Error("SR2E | Gear compendium not found");
 
     sr2LogDebug("Importing gear...");
 
     try {
       const response = await fetch("/systems/shadowrun2e/data/gear.json");
+      if (!response.ok) throw new Error(String(response.status));
       const data = await response.json();
 
       const items = [];
@@ -818,7 +562,7 @@ export class SR2DataImporter {
         `Imported ${items.length} gear items across ${Object.keys(data).length} categories`,
       );
     } catch (error) {
-      console.error("SR2E | Failed to import gear:", error);
+      throw new Error("Failed to import gear", { cause: error });
     }
   }
 
@@ -997,15 +741,13 @@ export class SR2DataImporter {
    */
   static async importTotems() {
     const pack = game.packs.get("shadowrun2e.totems");
-    if (!pack) {
-      console.warn("SR2E | Totems compendium not found");
-      return;
-    }
+    if (!pack) throw new Error("SR2E | Totems compendium not found");
 
     sr2LogDebug("Importing totems...");
 
     try {
       const response = await fetch("/systems/shadowrun2e/data/totems.json");
+      if (!response.ok) throw new Error(String(response.status));
       const data = await response.json();
 
       const items = [];
@@ -1035,7 +777,7 @@ export class SR2DataImporter {
       await this._replaceCompendiumDocuments(pack, items, "Item");
       sr2LogDebug(`Imported ${items.length} totems`);
     } catch (error) {
-      console.error("SR2E | Failed to import totems:", error);
+      throw new Error("Failed to import totems", { cause: error });
     }
   }
 }
