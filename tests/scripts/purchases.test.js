@@ -6,6 +6,7 @@ import {
   sr2FundedItems,
   sr2PurchaseFunds,
   sr2Purchase,
+  sr2ParseNuyenCost,
 } from "../../scripts/actor/purchases.js";
 import { sr2BuildCreationCompletionSummary } from "../../scripts/sr2-rules.js";
 
@@ -67,6 +68,86 @@ describe("purchases against one payer", () => {
     expect(payer.system.resources.nuyen).toBe(1000);
     expect(follower.items).toHaveLength(1);
     expect(follower.update).not.toHaveBeenCalled();
+  });
+
+  it("refunds missing lines and leaves only unfilled rows selected for retry", async () => {
+    const payer = actor("one");
+    const { kit } = apps(payer);
+    const row = { ...kit.rows[0], unitCostValue: 200, quantity: 2, catalogItem: { name: "Book" } };
+    kit.rows.push(row, { ...row });
+    payer.createEmbeddedDocuments.mockImplementationOnce(async (_, items) => {
+      const arrived = [items[2], items[1]];
+      payer.items.push(...arrived);
+      return arrived;
+    });
+    await kit._onPurchase(event);
+    expect(payer.system.resources.nuyen).toBe(2200);
+    expect(kit.rows.map((row) => row.selected)).toEqual([true, false, false]);
+    expect(ui.notifications.error).toHaveBeenCalledWith(expect.stringContaining("Returned ¥2000"));
+    expect(ui.notifications.info).not.toHaveBeenCalled();
+    await kit._onPurchase(event);
+    expect(payer.system.resources.nuyen).toBe(200);
+    expect(payer.items).toHaveLength(3);
+    expect(payer.items.map((item) => item.name)).toEqual(["Book", "Book", "Kit"]);
+  });
+
+  it("charges only the creation items delivered to a follower", async () => {
+    const payer = actor("one");
+    payer.system.creation.startingNuyen = 10000;
+    const follower = actor("two", payer.id);
+    const { kit } = apps(follower);
+    kit.rows.push({
+      ...kit.rows[0],
+      unitCostValue: 500,
+      quantity: 3,
+      catalogItem: { name: "Shoes" },
+    });
+    follower.createEmbeddedDocuments.mockImplementationOnce(async (_, items) => {
+      follower.items.push(items[1]);
+      return [items[1]];
+    });
+    await kit._onPurchase(event);
+    expect(sr2PurchaseFunds(payer)).toEqual({ mode: "creation", value: 8500 });
+    expect(kit.rows.map((row) => row.selected)).toEqual([true, false]);
+    expect(payer.update).not.toHaveBeenCalled();
+  });
+
+  it("flags an ambiguous receipt instead of silently treating it as a complete order", async () => {
+    const payer = actor("one");
+    const { kit } = apps(payer);
+    payer.createEmbeddedDocuments.mockResolvedValueOnce([{ name: "Unexpected" }]);
+    await kit._onPurchase(event);
+    expect(kit.rows[0].selected).toBe(false);
+    expect(ui.notifications.info).not.toHaveBeenCalled();
+    expect(ui.notifications.error).toHaveBeenCalledWith(
+      expect.stringContaining("differ from the order"),
+    );
+    expect(payer.update).toHaveBeenCalledOnce();
+  });
+
+  it("does not overwrite an external cash correction to apply a refund", async () => {
+    const payer = actor("one");
+    const { kit } = apps(payer);
+    payer.createEmbeddedDocuments.mockImplementationOnce(async () => {
+      payer.system.resources.nuyen = 2900;
+      return [];
+    });
+    await kit._onPurchase(event);
+    expect(payer.system.resources.nuyen).toBe(2900);
+    expect(ui.notifications.error).toHaveBeenCalledWith(expect.stringContaining("balance changed"));
+  });
+
+  it("rejects invalid order quantities and uses one price parser in the kit and browser", async () => {
+    const payer = actor("one");
+    const { kit } = apps(payer);
+    kit.rows[0].quantity = -2;
+    await kit._onPurchase(event);
+    expect(payer.update).not.toHaveBeenCalled();
+    expect(payer.createEmbeddedDocuments).not.toHaveBeenCalled();
+    expect(sr2ParseNuyenCost(" ¥5,300 ")).toEqual({ value: 5300, display: "¥5,300" });
+    for (const price of [null, "?", "variable", -500, "1e6", ""]) {
+      expect(sr2ParseNuyenCost(price).value).toBeNull();
+    }
   });
 
   it("checks the live cash balance on repeated browser requests", async () => {

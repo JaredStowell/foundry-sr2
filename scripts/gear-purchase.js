@@ -1,4 +1,4 @@
-import { sr2Buyer, sr2Purchase, sr2PurchaseFunds } from "./actor/purchases.js";
+import { sr2Buyer, sr2ParseNuyenCost, sr2Purchase, sr2PurchaseFunds } from "./actor/purchases.js";
 import { sr2InferFocusBondCostForGearItem } from "./sr2-rules.js";
 
 export class SR2GearPurchaseApp extends Application {
@@ -170,7 +170,7 @@ export class SR2GearPurchaseApp extends Application {
 
     const scored = matches
       .map((item) => {
-        const cost = this._parseNuyenCost(item.cost);
+        const cost = sr2ParseNuyenCost(item.cost);
         return { item, cost };
       })
       .filter((x) => x.cost.value !== null);
@@ -262,11 +262,16 @@ export class SR2GearPurchaseApp extends Application {
     const items = selectedRows.map((row) => this._buildEmbeddedItemData(row));
     this._purchasing = true;
     let mode;
+    let partial = false;
     try {
       mode = await sr2Purchase({
         recipient: this.actor,
         total: totalCost,
-        quantity: items.length,
+        lines: items,
+        onPartial: (received) => {
+          partial = true;
+          for (const index of received ?? selectedRows.keys()) selectedRows[index].selected = false;
+        },
         create: (funding) => {
           if (funding)
             for (const item of items) item.flags = { shadowrun2e: { creationPurchase: funding } };
@@ -276,6 +281,7 @@ export class SR2GearPurchaseApp extends Application {
     } finally {
       this._purchasing = false;
     }
+    if (partial) this.render(false);
     if (!mode) return;
     ui.notifications.info(
       `Purchased ${items.length} item(s) for ¥${this._formatNuyen(totalCost)} from ${mode === "creation" ? "the creation budget" : "cash"}.`,
@@ -465,19 +471,6 @@ export class SR2GearPurchaseApp extends Application {
 
   _getBuyerActor() {
     return sr2Buyer(this.actor);
-  }
-
-  _parseNuyenCost(rawCost) {
-    if (rawCost === undefined || rawCost === null) return { value: null, display: "?" };
-
-    const display = String(rawCost).trim();
-    if (!display) return { value: null, display: "?" };
-
-    const numeric = display.replace(/[,\s¥$]/g, "");
-    if (!/^\d+(\.\d+)?$/.test(numeric)) return { value: null, display };
-
-    const value = Number(numeric);
-    return Number.isFinite(value) ? { value, display } : { value: null, display };
   }
 
   _normalizeName(name) {

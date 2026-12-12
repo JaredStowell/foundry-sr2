@@ -6,6 +6,40 @@ import { sr2GetSystemSetting } from "./actor-sheet-helpers.js";
 import { sr2IsCurrentActor, sr2QueueActorEdit, sr2WriteValues } from "./document-writes.js";
 import { sr2AuditIssue } from "../audit/history.js";
 
+export function sr2ParseNuyenCost(rawCost) {
+  const display = String(rawCost ?? "").trim() || "?";
+  const numeric = display.replace(/[,\s¥$]/g, "");
+  const value = /^\d+(\.\d+)?$/.test(numeric) ? Number(numeric) : NaN;
+  return { value: Number.isFinite(value) ? value : null, display };
+}
+
+// Snapshot before Foundry runs hooks. A receipt may contain a subset in a
+// different order, including two identical rows. Count each row only once.
+function orderLine(item) {
+  const price = Number(item?.system?.price);
+  const quantity = Number(item?.system?.quantity ?? 1);
+  if (!Number.isFinite(price) || price < 0 || !Number.isSafeInteger(quantity) || quantity < 1)
+    return null;
+  return { key: JSON.stringify([item.type, item.name, price, quantity]), cost: price * quantity };
+}
+
+function matchReceipt(order, items) {
+  const indices = new Map();
+  for (const [index, line] of order.entries()) {
+    if (!indices.has(line.key)) indices.set(line.key, []);
+    indices.get(line.key).push(index);
+  }
+  const received = [];
+  let charged = 0;
+  for (const item of items) {
+    const index = indices.get(orderLine(item)?.key)?.pop();
+    if (index === undefined) return null;
+    received.push(index);
+    charged += order[index].cost;
+  }
+  return { received, charged };
+}
+
 export function sr2Buyer(recipient) {
   const leaderId = recipient?.system?.details?.leaderId;
   return leaderId ? game.actors?.get(leaderId) : recipient;
@@ -94,7 +128,8 @@ export async function sr2Purchase({
   recipient,
   total,
   create,
-  quantity = 1,
+  lines,
+  onPartial,
   allowCreation = true,
   allowOverBudget = false,
 }) {
@@ -106,6 +141,15 @@ export async function sr2Purchase({
   };
   if (!buyer) return fail("The linked buyer is unavailable. Check the leader before purchasing.");
   if (!Number.isFinite(total) || total < 0) return fail("Check the purchase total.");
+  const order = lines?.map(orderLine);
+  if (
+    order &&
+    (!order.length ||
+      order.includes(null) ||
+      order.reduce((sum, line) => sum + line.cost, 0) !== total)
+  ) {
+    return fail("The order and its total differ. Review the selected items.");
+  }
   const initialMode = allowCreation && sr2UsesCreationFunds(buyer) ? "creation" : "nuyen";
   return sr2QueueActorEdit(buyer, async () => {
     const current = () => sr2IsCurrentActor(recipient) && buyer === sr2Buyer(recipient);
@@ -158,14 +202,30 @@ export async function sr2Purchase({
         console.error("SR2E | Item creation failed", error);
       }
     }
-    if (items?.length === quantity) return mode;
-    if (items?.length)
-      return fail("Only part of the order was added. Review the items and balance with the GM.");
-    if (!creation && total > 0) {
+    const partial = items?.length > 0;
+    let charged = 0;
+    if (partial) {
+      // A single browser purchase has no separate receipt to reconcile.
+      if (!order && items.length === 1) return mode;
+      const receipt = order && matchReceipt(order, items);
+      if (!receipt) {
+        onPartial?.(null);
+        return fail(
+          "The received items differ from the order. Review inventory and payment with the GM.",
+        );
+      }
+      if (receipt.received.length === order.length) return mode;
+      charged = receipt.charged;
+      onPartial?.(receipt.received);
+    }
+    const refund = total - charged;
+    if (!creation && refund > 0) {
+      if (nuyen(buyer) !== value - total)
+        return fail("The balance changed during payment. Review the refund with the GM.");
       try {
         const refunded = await sr2WriteValues(
           buyer,
-          { "system.resources.nuyen": nuyen(buyer) + total },
+          { "system.resources.nuyen": value - charged },
           "Purchase refund",
         );
         if (!refunded)
@@ -176,6 +236,14 @@ export async function sr2Purchase({
         return fail("Refund failed. Check the buyer's cash before retrying.", { recorded: true });
       }
     }
+    if (partial)
+      return fail(
+        `Only ${items.length} of ${order.length} items arrived. ${
+          creation
+            ? "Only received items count against the creation budget."
+            : `Charged ¥${charged}. Returned ¥${refund}.`
+        } Review the remaining items before retrying.`,
+      );
     return fail(
       recipientChanged
         ? "The buyer or token changed. Reopen the purchase window."

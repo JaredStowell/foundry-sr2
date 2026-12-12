@@ -1,5 +1,6 @@
 import {
   sr2Buyer,
+  sr2ParseNuyenCost,
   sr2PurchaseFunds,
   sr2Purchase,
   sr2UsesCreationFunds,
@@ -213,7 +214,7 @@ export class SR2ItemBrowser extends Application {
       const mods = String(item.mods || "").toLowerCase();
       item._searchText = `${name} ${mods}`.trim();
 
-      const cost = this._parseNuyenCost(item.cost);
+      const cost = sr2ParseNuyenCost(item.cost);
       item._buyCostValue = cost.value;
       item._buyCostDisplay = cost.display;
     }
@@ -498,7 +499,8 @@ export class SR2ItemBrowser extends Application {
     const itemData = this.filteredItems[itemIndex];
     if (!itemData) return;
 
-    const cost = this._parseNuyenCost(itemData.cost);
+    if (!this._supportsNuyenPurchases()) return;
+    const cost = sr2ParseNuyenCost(itemData.cost);
     if (cost.value === null) {
       ui.notifications.warn(`Can't buy ${itemData.name}: cost is not a number.`);
       return;
@@ -507,7 +509,6 @@ export class SR2ItemBrowser extends Application {
     const mode = await sr2Purchase({
       recipient: this.actor,
       total: cost.value,
-      allowCreation: this._supportsNuyenPurchases(),
       allowOverBudget: true, // Existing creation planning permits an overspent draft.
       create: async (funding) => {
         const created = await this.addItem(itemData, { notify: false, funding });
@@ -530,7 +531,7 @@ export class SR2ItemBrowser extends Application {
    * Create system data based on item type
    */
   _createSystemData(itemData) {
-    const cost = this._parseNuyenCost(itemData.cost);
+    const cost = sr2ParseNuyenCost(itemData.cost);
     const descriptionParts = [];
     if (itemData.bookPage) descriptionParts.push(`Source: ${itemData.bookPage}`);
     if (cost.value === null && cost.display && cost.display !== "?")
@@ -695,25 +696,11 @@ export class SR2ItemBrowser extends Application {
     return sr2PurchaseFunds(actor, this._supportsNuyenPurchases());
   }
 
-  _parseNuyenCost(rawCost) {
-    if (rawCost === undefined || rawCost === null) return { value: null, display: "?" };
-
-    const display = String(rawCost).trim();
-    if (!display) return { value: null, display: "?" };
-
-    const numeric = display.replace(/[,\s¥$]/g, "");
-    if (!/^\d+(\.\d+)?$/.test(numeric)) return { value: null, display };
-
-    const value = Number(numeric);
-    return Number.isFinite(value) ? { value, display } : { value: null, display };
-  }
-
   _getBuyTitle({ buyer, purchaseFunds, buyerNuyen, cost, item }) {
     if (!buyer) return "No buyer available";
     if (cost.value === null) return "Can't buy: cost is not a number";
     if (purchaseFunds.mode !== "creation" && buyerNuyen < cost.value) {
-      const label = purchaseFunds.mode === "creation" ? "resource budget" : "nuyen";
-      return `Can't buy: need ¥${cost.value} (${label})`;
+      return `Can't buy: need ¥${cost.value} (nuyen)`;
     }
     if (purchaseFunds.mode === "creation")
       return `Add to purchases for ¥${cost.value} (resource budget)`;
