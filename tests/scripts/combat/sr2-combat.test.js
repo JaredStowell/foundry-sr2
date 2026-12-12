@@ -1,6 +1,12 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { sr2DelayEncounterAction, SR2Combat } from "../../../scripts/combat/sr2-combat.js";
+import { registerEncounterHooks } from "../../../scripts/hooks/encounter.js";
+import { sr2DelayOptions } from "../../../scripts/rules/encounter.js";
+import {
+  sr2BreakEncounterDelay,
+  sr2DelayEncounterAction,
+  SR2Combat,
+} from "../../../scripts/combat/sr2-combat.js";
 
 function createActor({
   id,
@@ -149,6 +155,278 @@ describe("SR2Combat", () => {
       combatants[0].id,
       combatants[1].id,
     ]);
+  });
+
+  it.each([
+    ["a", "zzzzzzzzzzzzzzzz"],
+    ["zzzzzzzzzzzzzzzz", "a"],
+  ])("keeps natural Reaction ahead of ID order (%s, %s)", async (boostedId, naturalId) => {
+    const {
+      combat,
+      combatants: [boosted, natural],
+    } = await createCombatWithActors([
+      { id: "boosted", reaction: 6, mockInitiativeTotal: 18 },
+      { id: "natural", reaction: 6, mockInitiativeTotal: 18 },
+    ]);
+    boosted.id = boostedId;
+    natural.id = naturalId;
+    for (const [member, value] of [
+      [boosted, 4],
+      [natural, 6],
+    ]) {
+      Object.assign(member.actor.system.attributes, {
+        quickness: { value },
+        intelligence: { value },
+      });
+    }
+    await combat.rollInitiative([boosted.id, natural.id]);
+    expect(boosted.flags.shadowrun2e.sr2.naturalReaction).toBe(4);
+    expect(natural.flags.shadowrun2e.sr2.naturalReaction).toBe(6);
+    expect(combat.combatant).toBe(natural);
+    expect(combat.turns[0]).toBe(natural);
+    expect(combat.flags.shadowrun2e.sr2.declarationOrderIds).toEqual([boosted.id, natural.id]);
+  });
+
+  it("excludes incapacitated actors from mass rolls and handles wounds only once", async () => {
+    const {
+      combat,
+      combatants: [down, hurt, deadly],
+    } = await createCombatWithActors([
+      { id: "down", reaction: 3, mockInitiativeTotal: 20 },
+      { id: "hurt", reaction: 4, mockInitiativeTotal: 7 },
+      { id: "deadly", reaction: 9, mockInitiativeTotal: 14 },
+    ]);
+    for (const member of [down, hurt, deadly]) {
+      member.actor.type = "character";
+      member.actor.system.health = { physical: { value: member === deadly ? 10 : 6 } };
+    }
+    await combat.rollInitiative([down.id, hurt.id, deadly.id]);
+    expect(combat.flags.shadowrun2e.sr2.currentPhase).toBe(7);
+    expect(combat.combatant).toBe(hurt);
+    expect(hurt.flags.shadowrun2e.sr2.adjustedReaction).toBe(1);
+    expect(down.initiative).toBeNull();
+    expect(deadly.initiative).toBeNull();
+    hurt.actor.system.health.physical.value = 10;
+    await combat.nextTurn();
+    expect(combat.turn).toBeNull();
+    expect(combat.flags.shadowrun2e.sr2.currentPhase).toBeNull();
+  });
+  it("rejects a future combatant moving earlier, a fractional phase and another combatant with a reused ID", async () => {
+    const {
+      combat,
+      combatants: [current, later],
+    } = await createCombatWithActors([
+      { id: "current", mockInitiativeTotal: 15 },
+      { id: "later", mockInitiativeTotal: 5 },
+    ]);
+    await combat.rollInitiative([current.id, later.id]);
+    for (const [combatant, toPhase] of [
+      [later, 12],
+      [current, 7.5],
+      [{ ...current, actor: current.actor }, 4],
+    ]) {
+      expect(await sr2DelayEncounterAction({ combat, combatant, toPhase })).toBe(false);
+    }
+    expect(later.flags.shadowrun2e.sr2.nextActionPhase).toBe(5);
+    expect(combat.combatant).toBe(current);
+  });
+  it("refreshes on delay once, intervenes ahead of a tie and closes declarations after resolution begins", async () => {
+    const {
+      combat,
+      combatants: [held, first, second],
+    } = await createCombatWithActors([
+      { id: "held", mockInitiativeTotal: 23 },
+      { id: "first", mockInitiativeTotal: 14 },
+      { id: "second", mockInitiativeTotal: 14 },
+    ]);
+    held.actor.isOwner = true;
+    held.actor.system.pools = { combat: { current: 0, max: 6 } };
+    held.actor.update = vi.fn(async (patch) => {
+      held.actor.system.pools.combat.current = patch["system.pools.combat.current"];
+      return held.actor;
+    });
+    const user = game.user,
+      users = game.users,
+      settings = game.settings;
+    game.user = { id: "gm", isGM: true };
+    game.users = { activeGM: game.user };
+    game.settings = { get: () => true };
+    try {
+      await combat.rollInitiative([held.id, first.id, second.id]);
+      await sr2DelayEncounterAction({ combat, combatant: held, hold: true });
+      expect(held.actor.update).toHaveBeenCalledTimes(1);
+      expect(held.actor.system.pools.combat.current).toBe(6);
+      expect(sr2DelayOptions(combat, held).canIntervene).toBe(true);
+      await sr2DelayEncounterAction({ combat, combatant: held, intervene: true });
+      expect(combat.combatant).toBe(held);
+      expect(combat.flags.shadowrun2e.sr2.declarationOrderIds.at(-1)).toBe(held.id);
+      expect(held.actor.update).toHaveBeenCalledTimes(1);
+      expect(await sr2BreakEncounterDelay(combat, held.actor)).toBe(false);
+      await combat.nextTurn();
+      expect(held.flags.shadowrun2e.sr2.nextActionPhase).toBe(4);
+      expect(combat.flags.shadowrun2e.sr2.declarationPhaseOpen).toBe(false);
+      expect(
+        await sr2DelayEncounterAction({ combat, combatant: combat.combatant, hold: true }),
+      ).toBe(false);
+    } finally {
+      game.user = user;
+      game.users = users;
+      game.settings = settings;
+    }
+  });
+  it("carries an unresolved delay into the next round and permits an early intervention", async () => {
+    const {
+      combat,
+      combatants: [held, fast],
+    } = await createCombatWithActors([
+      { id: "held", mockInitiativeTotal: 19 },
+      { id: "fast", mockInitiativeTotal: 7 },
+    ]);
+    await combat.rollInitiative([held.id, fast.id]);
+    await sr2DelayEncounterAction({ combat, combatant: held, hold: true });
+    held.actor._mockInitiativeTotal = 5;
+    fast.actor._mockInitiativeTotal = 16;
+    await combat.nextTurn();
+    expect(combat.round).toBe(2);
+    expect(combat.flags.shadowrun2e.sr2.currentPhase).toBe(16);
+    expect(sr2DelayOptions(combat, held).canIntervene).toBe(true);
+    await sr2DelayEncounterAction({ combat, combatant: held, intervene: true });
+    expect(combat.combatant).toBe(held);
+    await combat.nextTurn();
+    expect(held.flags.shadowrun2e.sr2.nextActionPhase).toBe(6);
+    expect(held.flags.shadowrun2e.sr2.holdingAction).toBe(false);
+  });
+  it("uses a single update for a double click and does not rewrite unrelated participants", async () => {
+    const {
+      combat,
+      combatants: [fast, slow],
+    } = await createCombatWithActors([
+      { id: "fast", mockInitiativeTotal: 23 },
+      { id: "slow", mockInitiativeTotal: 16 },
+    ]);
+    await combat.rollInitiative([fast.id, slow.id]);
+    const update = vi.spyOn(combat, "updateEmbeddedDocuments");
+    await Promise.all([combat.nextTurn(), combat.nextTurn()]);
+    expect(combat.combatant).toBe(slow);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update.mock.calls[0][1].map((entry) => entry._id)).toEqual([fast.id]);
+  });
+
+  it("sends only owned action requests to the GM, rechecking phase and actor at delivery", async () => {
+    const {
+      combat,
+      combatants: [a, b],
+    } = await createCombatWithActors([
+      { id: "runner", mockInitiativeTotal: 23 },
+      { id: "other", mockInitiativeTotal: 16 },
+    ]);
+    await combat.rollInitiative([a.id, b.id]);
+    const user = { id: "player", isGM: false },
+      gm = { id: "gm", isGM: true };
+    const users = Object.assign(
+      new Map([
+        ["player", user],
+        ["gm", gm],
+      ]),
+      { activeGM: gm },
+    );
+    const on = {};
+    vi.stubGlobal("Hooks", { on: (key, fn) => (on[key] = fn) });
+    vi.stubGlobal("game", { ...game, users, user, combat });
+    vi.stubGlobal("foundry", { ...foundry, utils: { ...foundry.utils, randomID: () => "unique" } });
+    try {
+      registerEncounterHooks();
+      a.parent = combat;
+      combat.combatants.get = (id) => combat.combatants.find((e) => e.id === id);
+      combat.canUserModify = (who) => who.isGM;
+      a.actor.testUserPermission = (who) => who === user;
+      a.update = vi.fn(async (patch) => {
+        foundry.utils.setProperty(
+          a,
+          "flags.shadowrun2e.request",
+          patch["flags.shadowrun2e.request"],
+        );
+        return a;
+      });
+      expect(await sr2DelayEncounterAction({ combat, combatant: a, hold: true })).toBe(true);
+      expect(combat.combatant).toBe(a);
+      const request = a.flags.shadowrun2e.request;
+      expect(request).toMatchObject({ round: 1, phase: 23, action: "hold" });
+      const handle = (sender) =>
+        on.updateCombatant(a, { flags: { shadowrun2e: { request } } }, {}, sender);
+      game.user = gm;
+      await handle("stranger");
+      expect(a.flags.shadowrun2e.sr2.holdingAction).toBe(false);
+      request.phase = 22;
+      await handle("player");
+      expect(combat.combatant).toBe(a);
+      request.phase = 23;
+      await handle("player");
+      expect(a.flags.shadowrun2e.sr2.holdingAction).toBe(true);
+      expect(combat.combatant).toBe(b);
+      await handle("player");
+      expect(combat.combatant).toBe(b);
+      await on.updateActor(a.actor, {}, { sr2ManualSpend: true }, "player");
+      expect(a.flags.shadowrun2e.sr2).toMatchObject({
+        delayBroken: true,
+        holdingAction: false,
+        nextActionPhase: 13,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("breaks only the correct actor's held action on a tracked roll and never moves to an earlier phase", async () => {
+    const {
+      combat,
+      combatants: [a, b],
+    } = await createCombatWithActors([
+      { id: "held", mockInitiativeTotal: 25 },
+      { id: "other", mockInitiativeTotal: 9 },
+    ]);
+    await combat.rollInitiative([a.id, b.id]);
+    await sr2DelayEncounterAction({ combat, combatant: a, toPhase: 4 });
+    a.actor.uuid = "Scene.city.Token.a.Actor.runner";
+    b.actor.uuid = "Scene.city.Token.b.Actor.runner";
+    const gm = { id: "gm", isGM: true };
+    const on = {};
+    vi.stubGlobal("Hooks", { on: (key, fn) => (on[key] = fn) });
+    vi.stubGlobal("game", { ...game, combat, user: gm, users: { activeGM: gm } });
+    try {
+      registerEncounterHooks();
+      const roll = (actorUuid, spentPool) =>
+        on.createChatMessage(
+          { flags: { shadowrun2e: { roll: { actorUuid, spentPool } } } },
+          {},
+          "gm",
+        );
+      await roll(a.actor.uuid, false);
+      await roll(b.actor.uuid, true);
+      expect(a.flags.shadowrun2e.sr2.delayedToPhase).toBe(4);
+      await roll(a.actor.uuid, true);
+      expect(a.flags.shadowrun2e.sr2).toMatchObject({
+        delayBroken: true,
+        delayedToPhase: null,
+        nextActionPhase: 5,
+      });
+      expect(combat.flags.shadowrun2e.sr2.currentPhase).toBe(9);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not move the pointer on an unconfirmed combatant save", async () => {
+    const {
+      combat,
+      combatants: [a],
+    } = await createCombatWithActors([{ id: "held", mockInitiativeTotal: 22 }]);
+    await combat.rollInitiative([a.id]);
+    vi.spyOn(combat, "updateEmbeddedDocuments").mockResolvedValueOnce([]);
+    await expect(combat.nextTurn()).rejects.toThrow("not fully saved");
+    expect(combat.flags.shadowrun2e.sr2.currentPhase).toBe(22);
+    await combat.nextTurn();
+    expect(combat.flags.shadowrun2e.sr2.currentPhase).toBe(12);
   });
 
   it("ignores invalid delay requests that are not below the current phase", async () => {

@@ -855,7 +855,7 @@ export class SR2ActorSheet extends ActorSheet {
       const pool = sr2ActorPools(this.actor).find(entry => entry.key === poolType);
       if (!pool) return null;
       return { [`system.pools.${poolType}.current`]: sr2Clamp(pool.current + adjustment, 0, pool.max) };
-    });
+    }, adjustment < 0 ? { sr2ManualSpend: true } : undefined);
   }
 
   async _adjustTrackedValue(label, build, options) {

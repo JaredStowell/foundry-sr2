@@ -26,13 +26,30 @@ function shouldWrite(actor, userId) {
   return !game.users || !userId || userId === game.user.id;
 }
 
+const refreshed = new WeakMap();
+
+export function sr2RefreshCombatantOnce(combat, combatant, phase, userId) {
+  const actor = combatant?.actor;
+  if (!sr2ShouldAutoRefreshPools() || !actor || !shouldWrite(actor, userId)) return;
+  const state = combatant.flags?.shadowrun2e?.sr2;
+  if (state?.delayedToPhase > 0 || state?.holdingAction) return;
+  let round = refreshed.get(combat);
+  if (round?.number !== combat.round || !round) {
+    round = { number: combat.round, actions: new Map() };
+    refreshed.set(combat, round);
+  }
+  const key = [phase, combatant.id].join("/");
+  if (combatant.id && round.actions.has(key)) return round.actions.get(key);
+  const pending = sr2RefreshActionPools(actor);
+  if (combatant.id) round.actions.set(key, pending);
+  return pending;
+}
+
 export function registerPoolAutoRefreshHooks() {
   if (globalThis[SR2_POOL_AUTO_REFRESH_HOOKS_KEY]) return;
   globalThis[SR2_POOL_AUTO_REFRESH_HOOKS_KEY] = true;
 
-  const lastAction = new WeakMap();
   Hooks.on("updateCombat", async (combat, changes, options, userId) => {
-    if (!sr2ShouldAutoRefreshPools()) return;
     if (!combat?.started) return;
 
     const changed = changes && typeof changes === "object" ? changes : {};
@@ -53,16 +70,7 @@ export function registerPoolAutoRefreshHooks() {
     const ids = state?.resolutionOrderIds;
     if (Array.isArray(ids) && !ids.length) return;
     const combatant = combat.combatants?.get?.(ids?.[0]) ?? combat.combatant;
-    const actor = combatant?.actor;
-    if (!actor || !shouldWrite(actor, userId)) return;
-    const combatantState = foundry.utils.getProperty(combatant, path);
-    if (!state && combatantState?.actionPhases) return; // Initial sort is still pending.
-    if (combatantState?.delayedToPhase > 0) return;
-    if (combatant.id) {
-      const key = [combat.round, state?.currentPhase ?? combat.turn, combatant.id].join("/");
-      if (lastAction.get(combat) === key) return;
-      lastAction.set(combat, key);
-    }
-    await sr2RefreshActionPools(actor);
+    if (!combatant || (!state && combatant.flags?.shadowrun2e?.sr2?.actionPhases)) return;
+    await sr2RefreshCombatantOnce(combat, combatant, state?.currentPhase ?? combat.turn, userId);
   });
 }

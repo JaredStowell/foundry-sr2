@@ -2,7 +2,13 @@
  * Shadowrun 2E - Token Quick Actions
  * Shows a small action popup when the user controls a token.
  */
-import { rollEncounterInitiative, sr2GetInitiativeTerms } from "./actions/initiative.js";
+import { sr2CanTakeInitiative } from "./rules/initiative.js";
+import {
+  delayEncounterAction,
+  sr2TokenDelay,
+  rollEncounterInitiative,
+  sr2GetInitiativeTerms,
+} from "./actions/initiative.js";
 import { sr2ExecuteActorItemAction } from "./actions/item-actions.js";
 import { sr2MagicActionError } from "./rules/spellcasting.js";
 import { sr2SameDocument } from "./actor/document-writes.js";
@@ -111,6 +117,8 @@ export function initializeQuickActions() {
   };
   Hooks.on("updateActor", refreshActor);
   Hooks.on("sr2OperationChanged", refreshActor);
+  Hooks.on("updateCombat", refresh);
+  Hooks.on("deleteCombat", refresh);
   for (const event of ["createItem", "updateItem", "deleteItem"]) {
     Hooks.on(event, (item) => refreshActor(item.parent));
   }
@@ -198,6 +206,7 @@ export class SR2QuickActionsPopup extends Application {
       initiativeFormula = initiativeTerms.compactFormula;
       initiativeTitle = `Roll Initiative (${initiativeFormula})`;
     }
+    const delay = sr2TokenDelay(this.token);
     const rawHealth = actor?.system?.health;
     const health = rawHealth
       ? {
@@ -252,6 +261,11 @@ export class SR2QuickActionsPopup extends Application {
       showHealth,
       initiativeFormula,
       initiativeTitle,
+      unableToAct: !sr2CanTakeInitiative(actor),
+      canDelay: delay.canDelay,
+      canIntervene: delay.canIntervene,
+      currentPhase: delay.phase,
+      currentRound: delay.combat?.round,
       weapons,
       hasWeapons: weapons.length > 0,
       spells,
@@ -389,6 +403,29 @@ export class SR2QuickActionsPopup extends Application {
     if (!action) return;
 
     switch (action) {
+      case "hold-action":
+      case "intervene": {
+        const intervene = action === "intervene";
+        const state = sr2TokenDelay(this.token);
+        if (
+          (intervene ? !state.canIntervene : !state.canDelay) ||
+          Number(event.currentTarget.dataset.round) !== state.combat?.round ||
+          Number(event.currentTarget.dataset.phase) !== state.phase
+        ) {
+          ui.notifications.warn("The eligible phase has changed.");
+          this.render(false);
+          return;
+        }
+        try {
+          const result = await delayEncounterAction({ ...state, hold: !intervene, intervene });
+          if (!result.ok) ui.notifications.warn("Action unavailable. Check the current phase.");
+        } catch (error) {
+          console.warn("SR2E | Delay unconfirmed", error);
+          ui.notifications.warn("Check the encounter with the GM before retrying.");
+        }
+        this.render(false);
+        return;
+      }
       case "roll-initiative":
         await this._rollInitiative();
         break;

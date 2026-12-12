@@ -17,7 +17,7 @@
           type="button"
           class="sr2-qa-icon-btn sr2-qa-initiative-btn"
           data-action="roll-initiative"
-          title="{{initiativeTitle}}"
+          {{#if unableToAct}}disabled title="Unable to act"{{else}}title="{{initiativeTitle}}"{{/if}}
         >
           <i class="fas fa-dice"></i>
           {{#if initiativeFormula}}
@@ -28,6 +28,11 @@
         </button>
       </div>
     </div>
+    {{#if canDelay}}
+      <button type="button" class="sr2-small-action" data-action="hold-action" data-round="{{currentRound}}" data-phase="{{currentPhase}}" title="Hold this action until a later declaration. Spending pool dice breaks the delay.">Delay action</button>
+    {{else if canIntervene}}
+      <button type="button" class="sr2-small-action" data-action="intervene" data-round="{{currentRound}}" data-phase="{{currentPhase}}">Intervene in phase {{currentPhase}}</button>
+    {{/if}}
     {{#if hasWeapons}}
     <div class="sr2-qa-divider">Weapons</div>
     {{#each weapons as |weapon|}}

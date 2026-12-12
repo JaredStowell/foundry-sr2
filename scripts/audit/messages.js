@@ -40,6 +40,9 @@ export function sr2RollFlags(actor, title, result, context = {}) {
         successes: result.successes,
         ones: result.ones,
         critical: result.isCriticalFailure,
+        spentPool: result.diceResults.some(
+          (die) => die.source && !["base", "additional"].includes(die.source),
+        ),
         sources: Array.from(counts, ([name, count]) => `${name} ${count}`).join(" + "),
         dice: result.diceResults
           .slice(0, 50)

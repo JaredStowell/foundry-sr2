@@ -2,7 +2,8 @@ import {
   sr2AdvanceEncounterPhase as sr2AdvanceEncounterPhaseState,
   sr2DelayEncounterAction as sr2DelayEncounterCombatAction,
 } from "../combat/sr2-combat.js";
-import { sr2GetInitiativeTerms } from "../rules/initiative.js";
+import { sr2DelayOptions } from "../rules/encounter.js";
+import { sr2CanTakeInitiative, sr2GetInitiativeTerms } from "../rules/initiative.js";
 import { sr2IsCurrentActor, sr2SameDocument } from "../actor/document-writes.js";
 export { sr2GetInitiativeTerms } from "../rules/initiative.js";
 
@@ -150,6 +151,7 @@ export async function ensureEncounterCombatant({
 
 // SR2: Rolling initiative joins the actor to the scene Encounter and delegates the actual roll to Foundry Combat.
 export async function rollEncounterInitiative({ actor, token = null } = {}) {
+  if (!sr2CanTakeInitiative(actor)) return unavailable();
   const ensured = await ensureEncounterCombatant({ actor, token, createCombat: true });
   if (!ensured.ok) return ensured;
 
@@ -157,11 +159,26 @@ export async function rollEncounterInitiative({ actor, token = null } = {}) {
   return ensured;
 }
 
-// SR2: Delayed actions are Encounter state changes, not sheet-local initiative edits.
-export async function delayEncounterAction({ combat, combatant, toPhase } = {}) {
+function unavailable() {
+  ui.notifications.warn("This character cannot act with these injuries or adjusted Reaction.");
+  return { ok: false, reason: "unable-to-act" };
+}
+
+// Read the current scene and exact token on each click. Two linked copies
+// can have different eligible phases even though they share an actor.
+export function sr2TokenDelay(token) {
+  if (!token?.actor || !sr2CanTakeInitiative(token.actor)) return {};
+  const combat = sr2GetSceneCombat(sr2GetSceneIdFromToken(token));
+  if (!combat?.started) return {};
+  const combatant = sr2FindTokenCombatant(combat, token);
+  if (!sr2SameDocument(combatant?.actor, token.actor)) return {};
+  return { combat, combatant, ...sr2DelayOptions(combat, combatant) };
+}
+
+export async function delayEncounterAction({ combat, combatant, toPhase, hold, intervene } = {}) {
   if (!combat || !combatant) return { ok: false, reason: "missing-combatant" };
-  await sr2DelayEncounterCombatAction({ combat, combatant, toPhase });
-  return { ok: true, combat, combatant };
+  const ok = await sr2DelayEncounterCombatAction({ combat, combatant, toPhase, hold, intervene });
+  return ok ? { ok: true, combat, combatant } : { ok: false, reason: "ineligible-delay" };
 }
 
 // SR2: Advancing initiative is phase-based and belongs to the active Encounter, not to the actor sheet.
@@ -172,6 +189,7 @@ export async function advanceEncounterPhase({ combat } = {}) {
 }
 
 export async function sr2RollInitiativeToChat(actor, dependencies = {}) {
+  if (!sr2CanTakeInitiative(actor)) return unavailable();
   const RollCtor = dependencies.Roll ?? foundry.dice?.Roll ?? globalThis.Roll;
   const ChatMessageCtor = dependencies.ChatMessage ?? globalThis.ChatMessage;
   const terms = sr2GetInitiativeTerms(actor);

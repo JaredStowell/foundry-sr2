@@ -271,6 +271,20 @@ describe("initiative helpers", () => {
     expect(combat.combatants).toHaveLength(1);
   });
 
+  it("does not create an encounter or a chat roll for a runner reduced to zero Reaction", async () => {
+    const actor = createActor({ id: "down", reaction: 3, initiativeBase: 3 });
+    actor.type = "character";
+    actor.system.health = { physical: { value: 6 } };
+    expect(await rollEncounterInitiative({ actor })).toMatchObject({
+      ok: false,
+      reason: "unable-to-act",
+    });
+    const roll = vi.fn();
+    expect(await sr2RollInitiativeToChat(actor, { Roll: roll })).toMatchObject({ ok: false });
+    expect(roll).not.toHaveBeenCalled();
+    expect(game.combats.contents).toHaveLength(0);
+  });
+
   it("wraps encounter delay and advance helpers", async () => {
     const token = { id: "token-wrapper", actor: null, scene: { id: "scene-1" } };
     const actor = createActor({

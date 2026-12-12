@@ -200,15 +200,21 @@ export function sr2DocumentEvent({
       updated &&
       changes.flags?.shadowrun2e?.sr2 &&
       !("delayedToPhase" in changes.flags.shadowrun2e.sr2) &&
+      !("holdingAction" in changes.flags.shadowrun2e.sr2) &&
+      !("delayBroken" in changes.flags.shadowrun2e.sr2) &&
       !("rolledInitiative" in changes.flags.shadowrun2e.sr2) &&
       !("defeated" in changes)
     )
       return null;
-    row.summary = state?.delayedToPhase
-      ? `Delayed to phase ${state.delayedToPhase}`
-      : doc.defeated
-        ? "Defeated"
-        : `Initiative ${state?.rolledInitiative ?? doc.initiative ?? "pending"}`;
+    row.summary = state?.holdingAction
+      ? "Action held"
+      : state?.delayBroken
+        ? "Pool spend broke delay"
+        : state?.delayedToPhase
+          ? `Delayed to phase ${state.delayedToPhase}`
+          : doc.defeated
+            ? "Defeated"
+            : `Initiative ${state?.rolledInitiative ?? doc.initiative ?? "pending"}`;
     return row;
   }
   row.details = updated ? summarizeChanges(doc, changes, previous) : [];

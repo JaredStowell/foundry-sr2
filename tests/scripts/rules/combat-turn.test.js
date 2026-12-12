@@ -47,6 +47,13 @@ describe("combat-turn rules", () => {
     ).toBe(1);
   });
 
+  it("ignores invalid totals without expanding unbounded phase lists", () => {
+    for (const value of [Infinity, Number.MAX_VALUE, Number.MAX_SAFE_INTEGER, -3, NaN]) {
+      expect(sr2GetCombatPhases(value)).toEqual([]);
+      expect(sr2GetNextActionPhase(value)).toBeNull();
+    }
+  });
+
   it("computes initiative dice and action phases", () => {
     expect(
       sr2ComputeInitiativeDice({ mode: "matrix", responseIncrease: 2, inputMode: "cybernetic" }),

@@ -1,6 +1,12 @@
 import { sr2ComputeMatrixInitiativeDice, sr2ComputeMatrixReaction } from "./matrix-rigging.js";
 
 export const SR2_COMBAT_PHASE_INTERVAL = 10;
+// Reject corrupt legacy or manually entered totals before expanding an array.
+// With very large numbers, subtracting ten can leave a float unchanged.
+export function sr2InitiativeTotal(value) {
+  const total = Math.floor(Number(value));
+  return total > 0 && total <= 1000 * SR2_COMBAT_PHASE_INTERVAL ? total : 0;
+}
 export const SR2_ACTION_ALLOWANCE = Object.freeze({
   free: 1,
   simple: 2,
@@ -78,7 +84,7 @@ export function sr2ComputeInitiativeTotal({
 
 // SR2: A character acts on Initiative total, then again every 10 phases while still above 0.
 export function sr2GetCombatPhases(initiativeTotal) {
-  const total = Math.max(0, Math.floor(Number(initiativeTotal) || 0));
+  const total = sr2InitiativeTotal(initiativeTotal);
   const phases = [];
   for (let phase = total; phase > 0; phase -= SR2_COMBAT_PHASE_INTERVAL) {
     phases.push(phase);
@@ -88,7 +94,7 @@ export function sr2GetCombatPhases(initiativeTotal) {
 
 // SR2: Additional actions occur 10 phases later if the next phase remains above 0.
 export function sr2GetNextActionPhase(currentPhase) {
-  const phase = Math.floor(Number(currentPhase) || 0) - SR2_COMBAT_PHASE_INTERVAL;
+  const phase = sr2InitiativeTotal(currentPhase) - SR2_COMBAT_PHASE_INTERVAL;
   return phase > 0 ? phase : null;
 }
 
@@ -143,7 +149,7 @@ export function sr2ResolveDelayedAction({ originalInitiativeTotal, interventionP
 // SR2 Combat Turns are built from the highest phase down, with declaration and resolution order per phase.
 export function sr2BuildCombatTurn(combatants) {
   const normalizedCombatants = (combatants || []).map((combatant) => {
-    const initiativeTotal = Math.max(0, Math.floor(Number(combatant?.initiativeTotal) || 0));
+    const initiativeTotal = sr2InitiativeTotal(combatant?.initiativeTotal);
     return {
       ...combatant,
       initiativeTotal,
