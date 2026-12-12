@@ -9,6 +9,8 @@ A game system for playing Shadowrun, Second Edition (SR2) in Foundry Virtual Tab
 
 ## Installation
 
+Using a ZIP from the latest fixes? Follow the [installation and session checks](docs/session-check.md). The manifest still downloads the tagged release.
+
 ### Method 1: Manifest URL (Recommended)
 
 1. Open Foundry VTT
@@ -30,7 +32,7 @@ A game system for playing Shadowrun, Second Edition (SR2) in Foundry Virtual Tab
 - Character sheet for **Character**, **Contact**, and **Follower** actors (creation helpers, contacts, follower leader linking)
 - Cyberdeck sheet with program load/active toggles and memory/storage tracking
 - Vehicle sheet (vehicles and drones)
-- Spirit sheet
+- Spirit and critter sheets with summoner links, plus editable contact and follower relationships
 
 ### Rules Support
 
@@ -38,7 +40,7 @@ A game system for playing Shadowrun, Second Edition (SR2) in Foundry Virtual Tab
 - Skills with Concentrations/Specializations; roll Base/Concentration/Specialization ratings
 - Main and roll windows share tracked balances, including [Hacking](docs/player-capabilities/decker.md) and [Control](docs/player-capabilities/rigger.md). Check eligibility manually.
 - **Clear picks** clears a roll. **Refill action pools** leaves Karma alone. **Reset all** on Main includes Karma. **Additional** supplies manual dice without a debit.
-- Spell casting with Force and Drain resistance
+- Spellcasting and Conjuring with tracked focus dice, Drain resistance and wound selection for Heal and Treat
 - Cyberware/bioware installation with Essence and Bio Index tracking
 
 ### Target number rolls in chat
@@ -53,7 +55,7 @@ Chat rolls do not spend any actor pools.
 
 - [Audit Log](docs/audit-log.md) for players and GMs. Open it beside the character name or from system settings to review rolls and recent changes.
 - Item Browser for adding cyberware, bioware, spells, adept powers, totems, weapons, armor, and gear
-- Multi-phase SR2 turn order in Foundry Combat
+- Initiative modes on Main, multi-phase SR2 turn order, Delay and Intervene in Quick Actions
 - System Settings → **Import System Data** to rebuild compendiums from `data/*.json`
 - Included compendiums: skills, gear, cyberware, bioware, spells, adept powers, programs, VR programs, totems, cyberdecks, vehicles, drones
 

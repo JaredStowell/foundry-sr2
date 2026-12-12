@@ -8,18 +8,18 @@ The original review used [main at 1337fba](https://github.com/JaredStowell/found
 | --- | --- | --- |
 | B01–B03 | A resisted combat spell causes no damage. A successful tie still gets minimum effect. Supported single-track targets can resist without pools. Drain is still offered after a failed target save. | Resolve a pending Drain or an unconfirmed target change with the GM once. Check [the log](audit-log.md) before retrying. |
 | B04 | Additional dice and manual pool choices are intentional. | Offer optional eligibility guidance while preserving the override. |
-| B05–B06 | Browser and kit purchases share a payer queue. A canceled debit blocks item creation. New sponsored items count against the payer’s creation balance. | Verify simultaneous clients, partial orders and older gear with no recorded payer. |
-| B07 | Import can still lose specialist records and change totals. | Compare imported characters with the original before play. |
+| B05–B06 | Browser and kit purchases coordinate the payer, verify receipts and credit identifiable missing items. | Reconcile ambiguous orders and older gear with no recorded payer. Test concurrent buyers in Foundry. |
+| B07 | Imports carry specialist items, linked assets, totems, contacts, Essence and spent Karma. Unsupported entries produce warnings. | Check warnings and compare the source sheet, especially custom items. |
 | B08 | Skill macros work without a form. New token shortcuts retain the originating item UUID. | Recreate old shortcuts that must act on an independent token. |
-| B09–B11 | Hacking and Control are visible on Main. The rig contributes once to Control and stays out of physical initiative. Program sizes and memory totals agree. Persona edits enforce the total cap. | Link the deck and operating mode, enforce persona minimums and check program capacity. |
-| B12–B13 | Refresh follows the acting combatant even when the turn index stays fixed. Delayed interventions skip an extra refresh. | Resolve injury, tie order, delay eligibility and full delay lifecycle. |
-| B14–B16 | Focus carryover between casts, variable healing Drain and path restrictions still require supervision. | See [magic procedures](player-capabilities/magic.md). |
-| B17–B18 | Same-client rolls serialize spending. A failed roll returns unchanged tracked balances. Successful rolls with no hits still consume dice. | Concurrent edits by separate clients need a live test. Conflicting balances require manual review. |
+| B09–B11 | Main links a deck, uses Response Increase, supports mode changes and shows Hacking and Control. Deck edits enforce persona, memory and load limits. | Repair legacy records. Handle program execution, Position and chase timing with the GM. |
+| B12–B13 | Initiative includes injury and uses natural Reaction to break adjusted ties. Quick Actions supports Delay and Intervene. A held action does not get a second refill. | Verify owner requests and the active GM in a live encounter. |
+| B14–B16 | Focus dice carry across casts and Drain until refresh. Heal and Treat use the selected wound. Conjuring stages and applies Drain. Physical adepts cannot cast or summon. | Check [special paths and manual effects](player-capabilities/magic.md). |
+| B17–B18 | The active coordinator orders participating clients’ edits. A failed roll returns unchanged tracked balances. A completed roll still spends dice on zero hits. | Live sessions, reconnects, outside macros and mixed client versions need care. Check disputed edits in the log. |
 | B19 | A saved zero stays zero. A power focus cannot restore it. Magic and Astral pools, casting and physical adept bonuses reflect the loss. | Check older characters that previously relied on an implicit starting value. Resolve individual lost powers and injury checks with the GM. |
 
 ### Current verification
 
-Run `node scripts/dev/typecheck.mjs`, `node --test scripts/dev/actor-sheet-save-helpers.test.mjs`, `pnpm test` and `node scripts/dev/audit-character-state.mjs --strict`. The state check covers specific regressions. It does not certify every numbered case. The [startup test](../tests/e2e/system-startup.test.js) exercises registration, `/rtn` and both roles’ audit views with simulated Foundry services. The gallery covers 70 screens and 128 tab panels. A live multiplayer Foundry 14 session remains unverified.
+Run `node scripts/dev/typecheck.mjs`, `node --test scripts/dev/actor-sheet-save-helpers.test.mjs`, `pnpm test` and `node scripts/dev/audit-character-state.mjs --strict`. The state check covers specific regressions. It does not certify every numbered case. The [startup test](../tests/e2e/system-startup.test.js) exercises registration, `/rtn` and both roles’ audit views with simulated Foundry services. The gallery covers 70 screens and 128 tab panels. The current run passed 501 Vitest cases, three Node tests and 41 state comparisons. A live multiplayer Foundry 14 session remains unverified. See the [session checklist](session-check.md).
 
 ### Original evidence
 

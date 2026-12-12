@@ -10,7 +10,7 @@ Use the full [Decker](decker.md) procedure. This build trades some Computer rati
 | --- | --- |
 | Select elf with the appropriate Race priority, apply Quickness and Charisma adjustments and record natural low-light vision. | **Partial** — The sheet has racial baselines and traits. Verify situational vision modifiers manually and avoid applying them to persona Sensors. |
 | Roll Elven or Street Etiquette, follow up with contacts and handle transport outside the Matrix. | **Sheet** — Use the relevant skill entries. Resolve fees, social consequences and contested travel at the table. |
-| Install the interface, assign the deck, allocate persona firmware and load the selected programs within memory. | **Partial** — Use a Cyberdeck actor. Its total persona cap and program size update with edits. Check minimum ratings and free memory before loading. Include Response Increase manually. See **B09–B11**. |
+| Install the interface, assign the deck, allocate persona firmware and load the selected programs within memory. | **Partial** — Use a Cyberdeck actor. Select it on Main in Matrix mode for Response Increase. The deck checks persona limits, program size and remaining memory. See **B09–B11**. |
 | Enter Matrix mode, use Computer plus eligible Reaction, spend Hacking dice, resolve programs, track icon damage and return to physical play. | **Partial** — Follow the [run checklist](decker.md) for mode, node opposition, IC, transfers, crash and dump shock. Deck linkage and scene state remain manual. |
 | Keep physical Combat Pool, ordinary vehicle skill and Matrix Hacking separate. | **Partial** — A bike and a Computer skill alone do not provide Control. Choose applicable dice in the general dialog, **B04**. |
 

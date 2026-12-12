@@ -2,7 +2,7 @@
 
 Start with [Every runner](all-runners.md), then choose your role below. For each action, read the left column for what SR2 permits and the right column for what you can do in this system today. Each page ends with a **table check** you can try in a disposable world. Its numbers describe the expected outcome, including where the current software gets it wrong.
 
-Use the [Audit Log](../audit-log.md) to check a roll or follow a change across two sheets. For planning, see the [prioritized gaps](gaps.md). For debugging, see the [gameplay review](../code-review.md) and [pool, save and token checks](../character-state-review.md).
+See the [session checklist](../session-check.md) before starting a campaign. Use the [Audit Log](../audit-log.md) to check a roll or follow a change across two sheets. For planning, see the [prioritized gaps](gaps.md). For debugging, see the [gameplay review](../code-review.md) and [pool, save and token checks](../character-state-review.md).
 
 | Label | Meaning |
 | --- | --- |

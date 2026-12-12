@@ -10,7 +10,7 @@ Combine a client-facing social role with fast reactions, observation and transpo
 | --- | --- |
 | Track the client separately from the runner, negotiate the job, use contacts and arrange lifestyle, transport and medical coverage. | **Partial** — Use Notes, linked contacts, gear and Car skill. Contract terms, client state and prepaid services are manual. |
 | Inspect installed enhancements, skillwires and owned skillsofts. Distinguish a chipped option from a permanently learned skill. | **Partial** — Track items and base skills separately. The sheet does not manage which chip supplies a roll or enforce skillwire limits. |
-| Check perception, resolve surprise separately against each participant and delay an eligible action to intervene in a later phase. | **Manual** — Use Intelligence or Reaction rolls and the GM’s phase order. Delayed intervention and pool refresh require care, **B12–B13**. |
+| Check perception, resolve surprise separately against each participant and delay an eligible action to intervene in a later phase. | **Partial** — Resolve surprise with the GM. Use Delay and Intervene in Quick Actions. Acting on a hold does not grant another refresh. **B12–B13** |
 | Reserve personal Combat Pool, resolve opposed actions and track the client’s and runner’s health independently. | **Partial** — Use the [Street Samurai](street-samurai.md) exchange procedure. Confirm targets before applying damage. The table decides whether an intervention is possible. |
 | Drive the client, make a recovery check and hand over to a medic or other contact. | **Partial** — Use ordinary Car and Biotech rolls if trained. A vehicle does not grant Control. Track medical terms and treatment timing by hand. |
 
