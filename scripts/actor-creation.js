@@ -81,108 +81,81 @@ export function sr2GetContactLevelsSummaryForLeader(leaderActor, pendingContact 
   return sr2ComputeContactLevelSummary(contacts, charisma);
 }
 
+// Used both in the pending actor's initial source and on later changes.
+export function sr2FreeLanguageSkills(system = {}) {
+  const intelligence = Number(system.attributes?.intelligence?.value) || 1;
+  const lifestyle = system.resources?.lifestyle || "street";
+  const lifestyles = system.resources?.lifestyles;
+  const street =
+    Array.isArray(lifestyles) && lifestyles.length
+      ? lifestyles.some((entry) => (entry?.type || lifestyle) === "street")
+      : lifestyle === "street";
+  const language = (name, rating, freeLanguageType) => ({
+    name,
+    type: "skill",
+    system: {
+      baseSkill: "Language",
+      allocatedRating: rating,
+      baseRating: rating,
+      concentrationRating: 0,
+      specializationRating: 0,
+      concentration: "",
+      specialization: "",
+      category: "language",
+      isFree: true,
+      freeLanguageType,
+      requiresConcentration: false,
+    },
+  });
+  const items = [
+    language(system.details?.nativeLanguage || "English", Math.min(6, intelligence + 2), "native"),
+  ];
+  if (street)
+    items.push(
+      language(
+        system.details?.dialectLanguage || "City Speak",
+        Math.max(1, Math.floor(intelligence / 2)),
+        "dialect",
+      ),
+    );
+  return items;
+}
+
 export async function sr2SyncFreeLanguageSkills(actor) {
   if (!actor || !["character", "contact", "follower"].includes(actor.type)) return;
-
-  const nativeLanguage = actor.system?.details?.nativeLanguage || "English";
-  const dialectLanguage = actor.system?.details?.dialectLanguage || "City Speak";
-  const legacyLifestyle = actor.system?.resources?.lifestyle || "street";
-  const lifestyles = actor.system?.resources?.lifestyles;
-  const shouldHaveDialect =
-    Array.isArray(lifestyles) && lifestyles.length
-      ? lifestyles.some((l) => (l?.type || legacyLifestyle) === "street")
-      : legacyLifestyle === "street";
-
-  const intelligence = Number(actor.system?.attributes?.intelligence?.value) || 1;
-  const nativeRating = Math.min(6, intelligence + 2);
-  const dialectRating = Math.max(1, Math.floor(intelligence / 2));
-
-  const existingLanguageSkills = actor.items.filter(
-    (i) => i.type === "skill" && i.system?.baseSkill === "Language" && i.system?.isFree,
+  const existing = actor.items.filter(
+    (item) => item.type === "skill" && item.system?.baseSkill === "Language" && item.system?.isFree,
   );
-  const nativeItem = existingLanguageSkills.find((i) => i.system?.freeLanguageType === "native");
-  const dialectItem = existingLanguageSkills.find((i) => i.system?.freeLanguageType === "dialect");
-
-  const updates = [];
-
-  if (nativeItem) {
-    const updateData = {};
-    if (nativeItem.name !== nativeLanguage) updateData["name"] = nativeLanguage;
-    if (nativeItem.system.allocatedRating !== nativeRating)
-      updateData["system.allocatedRating"] = nativeRating;
-    if (nativeItem.system.baseRating !== nativeRating)
-      updateData["system.baseRating"] = nativeRating;
-    if (nativeItem.system.concentrationRating !== 0) updateData["system.concentrationRating"] = 0;
-    if (nativeItem.system.specializationRating !== 0) updateData["system.specializationRating"] = 0;
-    if (Object.keys(updateData).length) updates.push({ _id: nativeItem.id, ...updateData });
-  }
-
-  if (dialectItem) {
-    if (!shouldHaveDialect) {
-      await dialectItem.delete({ sr2SyncingLanguages: true });
-    } else {
-      const updateData = {};
-      if (dialectItem.name !== dialectLanguage) updateData["name"] = dialectLanguage;
-      if (dialectItem.system.allocatedRating !== dialectRating)
-        updateData["system.allocatedRating"] = dialectRating;
-      if (dialectItem.system.baseRating !== dialectRating)
-        updateData["system.baseRating"] = dialectRating;
-      if (dialectItem.system.concentrationRating !== 0)
-        updateData["system.concentrationRating"] = 0;
-      if (dialectItem.system.specializationRating !== 0)
-        updateData["system.specializationRating"] = 0;
-      if (Object.keys(updateData).length) updates.push({ _id: dialectItem.id, ...updateData });
+  const updates = [],
+    additions = [];
+  const desired = sr2FreeLanguageSkills(actor.system);
+  const options = { sr2SyncingLanguages: true };
+  for (const next of desired) {
+    const current = existing.find(
+      (item) => item.system.freeLanguageType === next.system.freeLanguageType,
+    );
+    if (!current) {
+      additions.push(next);
+      continue;
     }
+    const patch = { _id: current.id };
+    if (current.name !== next.name) patch.name = next.name;
+    for (const key of [
+      "baseRating",
+      "allocatedRating",
+      "concentrationRating",
+      "specializationRating",
+    ]) {
+      if (current.system[key] !== next.system[key]) patch[`system.${key}`] = next.system[key];
+    }
+    if (Object.keys(patch).length > 1) updates.push(patch);
   }
-
-  if (updates.length) {
-    await actor.updateEmbeddedDocuments("Item", updates, { sr2SyncingLanguages: true });
+  if (desired.length === 1) {
+    const dialect = existing.find((item) => item.system.freeLanguageType === "dialect");
+    if (dialect) await dialect.delete(options);
   }
-
-  const createData = [];
-  if (!nativeItem) {
-    createData.push({
-      name: nativeLanguage,
-      type: "skill",
-      system: {
-        baseSkill: "Language",
-        allocatedRating: nativeRating,
-        baseRating: nativeRating,
-        concentrationRating: 0,
-        specializationRating: 0,
-        concentration: "",
-        specialization: "",
-        category: "language",
-        isFree: true,
-        freeLanguageType: "native",
-        requiresConcentration: false,
-      },
-    });
-  }
-
-  if (shouldHaveDialect && !dialectItem) {
-    createData.push({
-      name: dialectLanguage,
-      type: "skill",
-      system: {
-        baseSkill: "Language",
-        allocatedRating: dialectRating,
-        baseRating: dialectRating,
-        concentrationRating: 0,
-        specializationRating: 0,
-        concentration: "",
-        specialization: "",
-        category: "language",
-        isFree: true,
-        freeLanguageType: "dialect",
-        requiresConcentration: false,
-      },
-    });
-  }
-
-  if (createData.length) {
-    await actor.createEmbeddedDocuments("Item", createData, { sr2SyncingLanguages: true });
-  }
+  if (updates.length) await actor.updateEmbeddedDocuments("Item", updates, options);
+  if (additions.length) await actor.createEmbeddedDocuments("Item", additions, options);
 }
 
 export const SR2_FOLLOWER_ARCHETYPES = {
@@ -1545,41 +1518,6 @@ export async function sr2BuildSpellItemData(name, { force = 1 } = {}) {
   }
 }
 
-function sr2GetGuideRawCache() {
-  const key = "__sr2eGuideRawCache";
-  if (!globalThis[key]) {
-    globalThis[key] = { lines: null, promise: null };
-  }
-  return globalThis[key];
-}
-
-async function sr2LoadGuideRawLines() {
-  const cache = sr2GetGuideRawCache();
-  if (cache.lines) return cache.lines;
-  if (cache.promise) return cache.promise;
-
-  cache.promise = (async () => {
-    const systemId = globalThis.game?.system?.id || "shadowrun2e";
-    const response = await fetch(`/systems/${systemId}/guide-raw.md`);
-    if (!response.ok) throw new Error(`Failed to load guide-raw.md (${response.status})`);
-
-    const text = await response.text();
-    const normalized = String(text || "")
-      .replace(/\r\n/g, "\n")
-      .replace(/\r/g, "\n");
-    const lines = normalized.split("\n");
-    cache.lines = lines;
-    return lines;
-  })();
-
-  try {
-    return await cache.promise;
-  } catch (err) {
-    cache.promise = null;
-    throw err;
-  }
-}
-
 export function sr2ExtractContactStoryFromGuide(archetype, guideLines) {
   const startLine = Number(archetype?.guide?.startLine);
   if (!Number.isFinite(startLine) || startLine <= 0) return "";
@@ -1681,20 +1619,12 @@ export function sr2BuildContactBiographyFallback(archetype) {
   return lines.join("\n").trim();
 }
 
-export async function sr2BuildContactBiography({ archetype } = {}) {
+// The distribution ships archetypes, not the optional raw guide. Use the
+// bundled summary without fetching a missing file for every contact.
+export function sr2BuildContactBiography({ archetype, guideLines } = {}) {
   if (!archetype) return "";
-
-  const fallbackBiography = sr2BuildContactBiographyFallback(archetype);
-
-  try {
-    const guideLines = await sr2LoadGuideRawLines();
-    const story = sr2ExtractContactStoryFromGuide(archetype, guideLines);
-    if (!story) return fallbackBiography;
-    return `${story}\n\nNotes:`;
-  } catch (err) {
-    console.warn("SR2E | Failed to build contact biography from guide:", err);
-    return fallbackBiography;
-  }
+  const story = guideLines?.length && sr2ExtractContactStoryFromGuide(archetype, guideLines);
+  return story ? `${story}\n\nNotes:` : sr2BuildContactBiographyFallback(archetype);
 }
 
 export async function sr2RepairLegacySkillAllocatedRatings(actor) {
@@ -1737,8 +1667,7 @@ export async function sr2RepairExistingConnectionActors() {
     if (actor.type !== "contact") continue;
 
     const existingBio = String(actor.system?.biography || "").trim();
-    const shouldUpdateBio = !existingBio || existingBio.startsWith("Contact Template:");
-    if (!shouldUpdateBio) continue;
+    if (existingBio || actor.flags?.shadowrun2e?.contactBootstrapApplied) continue;
     const archetypeKey = actor.system?.details?.archetype;
     const archetype = archetypeKey ? SR2_CONTACT_ARCHETYPES[archetypeKey] : null;
     if (!archetype) continue;
@@ -1746,7 +1675,7 @@ export async function sr2RepairExistingConnectionActors() {
     try {
       const biography = await sr2BuildContactBiography({ archetype });
       const currentBio = String(actor.system?.biography || "").trim();
-      if (biography && (!currentBio || currentBio.startsWith("Contact Template:"))) {
+      if (biography && !currentBio) {
         await actor.update({ "system.biography": biography });
       }
     } catch (err) {

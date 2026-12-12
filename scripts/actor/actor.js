@@ -14,6 +14,7 @@ import {
   sr2EssenceSummary,
   sr2ParseAugmentationModifierString,
 } from "../rules/augmentation-effects.js";
+import { sr2PrepareConnectionSource } from "./connection-templates.js";
 import { sr2OperationProfile } from "../rules/operation.js";
 import { sr2GetInitiativeTerms } from "../rules/initiative.js";
 import { sr2AcceptDeckChange, sr2DeckActorError } from "../rules/deck-limits.js";
@@ -22,6 +23,12 @@ import { sr2RollFlags } from "../audit/messages.js";
 import { sr2ApplyMessageMode } from "../utils/chat-mode.js";
 
 export class SR2Actor extends Actor {
+  /** @override */
+  async _preCreate(data, options, user) {
+    if ((await super._preCreate?.(data, options, user)) === false) return false;
+    await sr2PrepareConnectionSource(this, options);
+  }
+
   /** @override */
   async _preUpdate(changes, operation, user) {
     if ((await super._preUpdate?.(changes, operation, user)) === false) return false;
@@ -169,7 +176,8 @@ export class SR2Actor extends Actor {
     const operation = sr2OperationProfile(this);
     this._calculateInitiative(systemData, operation);
     const computer = sr2GetHighestSkillRatingByBaseSkill(this, "Computer");
-    systemData.pools.hacking.max = operation.mode === "terminal" ? 0 : operation.hackingReaction + computer;
+    systemData.pools.hacking.max =
+      operation.mode === "terminal" ? 0 : operation.hackingReaction + computer;
     systemData.pools.control.max = operation.control;
 
     // Task Pool = Modified Intelligence + highest relevant skill (simplified - using Intelligence base)
@@ -200,7 +208,7 @@ export class SR2Actor extends Actor {
 
   _getPowerFocusBonus() {
     let highest = 0;
-    for (const item of this.items.filter(i => i.type === "gear" && i.system?.equipped)) {
+    for (const item of this.items.filter((i) => i.type === "gear" && i.system?.equipped)) {
       const focus = sr2ParseFocusName(item.name);
       if (focus?.kind === "power focus") highest = Math.max(highest, focus.rating);
     }

@@ -1,0 +1,60 @@
+<form class="sr2-connection-create" autocomplete="off">
+  {{#unless ic}}
+    <p>{{controllerLabel}} <strong>{{controllerName}}</strong>{{#if fromToken}} (world actor){{/if}}</p>
+  {{/unless}}
+  {{#if person}}
+    <div class="form-group">
+      <label>Template</label>
+      <select name="archetype">
+        {{#unless gang}}<option value="">Blank {{label}}</option>{{/unless}}
+        {{#each choices as |choice|}}
+          <option value="{{choice.key}}" {{#if choice.selected}}selected{{/if}}>{{choice.label}}</option>
+        {{/each}}
+      </select>
+    </div>
+  {{/if}}
+  <div class="form-group">
+    <label>Name</label>
+    <input name="name" type="text" placeholder="{{label}}" {{#if follower}}readonly{{/if}}/>
+  </div>
+  {{#if levels}}
+    <div class="form-group">
+      <label>Contact Level</label>
+      <select name="level">
+        <option value="1">Level 1</option>
+        <option value="2">Level 2</option>
+        <option value="3">Level 3</option>
+      </select>
+    </div>
+  {{/if}}
+  {{#if spirit}}
+    <div class="form-group">
+      <label>Spirit type</label>
+      <select name="spiritType">
+        <option value="">Unspecified</option>
+        {{#each spiritTypes as |name key|}}<option value="{{key}}">{{name}}</option>{{/each}}
+      </select>
+    </div>
+    <div class="form-group">
+      <label>Force</label>
+      <input type="number" name="force" min="1" max="12" step="1" value="1" required/>
+    </div>
+    <div class="form-group">
+      <label>Services</label>
+      <input type="number" name="services" min="0" max="20" step="1" value="0" required/>
+    </div>
+    <div class="form-group">
+      <label>Form</label>
+      <select name="spiritForm">
+        <option value="manifest">Manifest</option>
+        <option value="astral">Astral</option>
+      </select>
+    </div>
+  {{/if}}
+  {{#if critter}}
+    <div class="form-group">
+      <label>Critter type</label>
+      <input type="text" name="spiritType"/>
+    </div>
+  {{/if}}
+</form>

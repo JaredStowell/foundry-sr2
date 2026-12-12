@@ -19,20 +19,12 @@ import { SR2DataImporter } from "./data-importer.js";
 import { SR2CharacterImporter } from "./character-importer.js";
 import { initializeQuickActions } from "./quick-actions.js";
 import {
-  SR2_CONTACT_ARCHETYPES,
-  SR2_FOLLOWER_ARCHETYPES,
   sr2AreBuddiesDisabled,
   sr2AreContactLevelsEnabled,
-  sr2BuildContactBiography,
-  sr2BuildBiowareItemData,
-  sr2BuildCyberwareItemData,
-  sr2BuildSpellItemData,
   sr2GetAllowedMetatypesForPriority,
   sr2GetContactLevelsSummaryForLeader,
   sr2GetSystemSetting,
-  sr2NormalizeCatalogName,
   sr2RepairExistingConnectionActors,
-  sr2RepairLegacySkillAllocatedRatings,
   sr2SyncFreeLanguageSkills,
 } from "./actor-creation.js";
 import { sr2EnhanceActorCreateDialog } from "./create-actor-dialog.js";
@@ -137,187 +129,13 @@ registerActorCreateDialogHooks(sr2EnhanceActorCreateDialog);
 registerActorRuleHooks({ syncFreeLanguageSkills: sr2SyncFreeLanguageSkills });
 
 /* -------------------------------------------- */
-/*  Follower Archetype Bootstrap                */
+/*  Offer equipment only for a new follower.   */
 /* -------------------------------------------- */
 
-Hooks.on("createActor", async function (actor, options, userId) {
-  if (typeof userId === "string" && userId !== game.user.id) return;
-  if (actor.type !== "follower") return;
-  if (actor.getFlag("shadowrun2e", "followerBootstrapApplied")) {
-    await sr2RepairLegacySkillAllocatedRatings(actor);
-    await sr2SyncFreeLanguageSkills(actor);
-    return;
-  }
-
-  const archetypeKey = actor.system?.details?.archetype;
-  const contactLevelsEnabled = sr2AreContactLevelsEnabled();
-  const contactArchetype = contactLevelsEnabled
-    ? (SR2_CONTACT_ARCHETYPES[archetypeKey] ?? null)
-    : null;
-  const followerArchetype = archetypeKey ? (SR2_FOLLOWER_ARCHETYPES[archetypeKey] ?? null) : null;
-  const usesContactArchetype = Boolean(contactArchetype);
-  const archetype = contactArchetype || followerArchetype;
-  if (!archetype) return;
-
-  // Contact Levels house rule: gang/tribe members are capped at 3 for skills and attributes.
-  const isGangTribeMember =
-    contactLevelsEnabled &&
-    !usesContactArchetype &&
-    ["gangMember", "tribesman"].includes(archetypeKey);
-  const gangTribeCap = 3;
-
-  const updates = {};
-
-  for (const [attributeKey, value] of Object.entries(archetype.attributes || {})) {
-    const raw = Number(value) || 0;
-    updates[`system.attributes.${attributeKey}.value`] = isGangTribeMember
-      ? Math.min(gangTribeCap, raw)
-      : raw;
-  }
-
-  if (archetype.metatype) {
-    updates["system.details.metatype"] = archetype.metatype;
-  }
-
-  if (archetype.magic) {
-    updates["system.magic.awakened"] = Boolean(archetype.magic.awakened);
-    updates["system.magic.physicalAdept"] = Boolean(archetype.magic.physicalAdept);
-    updates["system.magic.tradition"] = archetype.magic.tradition || "";
-
-    const hasExplicitMagicValue = typeof archetype.attributes?.magic === "number";
-    if ((archetype.magic.awakened || archetype.magic.physicalAdept) && !hasExplicitMagicValue) {
-      updates["system.attributes.magic.value"] = Math.max(
-        actor.system.attributes.magic.value || 0,
-        6,
-      );
-    }
-  }
-
-  // Standardize follower name on create (Archetype Follower - Leader)
-  const leaderId = actor.system?.details?.leaderId;
-  const leaderName = leaderId ? game.actors.get(leaderId)?.name || "" : "";
-  const archetypeLabel = archetype.label || "Follower";
-  updates["name"] = leaderName
-    ? `${archetypeLabel} Follower - ${leaderName}`
-    : `${archetypeLabel} Follower`;
-
-  if (Object.keys(updates).length) {
-    await actor.update(updates, { render: false });
-  }
-
-  const normalizedSkillKey = (baseSkill, concentration, specialization) =>
-    `${sr2NormalizeCatalogName(baseSkill)}|${sr2NormalizeCatalogName(concentration)}|${sr2NormalizeCatalogName(specialization)}`;
-
-  const existingSkillKeys = new Set(
-    actor.items
-      .filter((i) => i.type === "skill")
-      .map((i) =>
-        normalizedSkillKey(
-          i.system?.baseSkill || i.name,
-          i.system?.concentration,
-          i.system?.specialization,
-        ),
-      ),
-  );
-
-  const skillsToCreate = [];
-  for (const skill of archetype.skills || []) {
-    const key = normalizedSkillKey(skill.baseSkill, skill.concentration, skill.specialization);
-    if (existingSkillKeys.has(key)) continue;
-    const rawAllocated = Number(skill.allocatedRating ?? skill.baseRating) || 0;
-    const rawBase = Number(skill.baseRating) || 0;
-    const allocatedRating = isGangTribeMember ? Math.min(gangTribeCap, rawAllocated) : rawAllocated;
-    const baseRating = isGangTribeMember ? Math.min(gangTribeCap, rawBase) : rawBase;
-    const concentrationRatingRaw = Number(skill.concentrationRating) || 0;
-    const specializationRatingRaw = Number(skill.specializationRating) || 0;
-    const concentrationRating = isGangTribeMember
-      ? Math.min(gangTribeCap, concentrationRatingRaw)
-      : concentrationRatingRaw;
-    const specializationRating = isGangTribeMember
-      ? Math.min(gangTribeCap, specializationRatingRaw)
-      : specializationRatingRaw;
-    skillsToCreate.push({
-      name: skill.baseSkill,
-      type: "skill",
-      system: {
-        baseSkill: skill.baseSkill,
-        allocatedRating,
-        baseRating,
-        concentrationRating,
-        specializationRating,
-        concentration: skill.concentration ?? "",
-        specialization: skill.specialization ?? "",
-        category: skill.category ?? "active",
-        requiresConcentration: false,
-      },
-    });
-  }
-
-  if (skillsToCreate.length) {
-    await actor.createEmbeddedDocuments("Item", skillsToCreate, { sr2SkipBudget: true });
-  }
-
-  const existingCyberwareNames = new Set(
-    actor.items.filter((i) => i.type === "cyberware").map((i) => sr2NormalizeCatalogName(i.name)),
-  );
-  const cyberwareToCreate = [];
-  for (const cyberwareName of archetype.cyberware || []) {
-    const key = sr2NormalizeCatalogName(cyberwareName);
-    if (!key || existingCyberwareNames.has(key)) continue;
-    cyberwareToCreate.push(await sr2BuildCyberwareItemData(cyberwareName, { installed: true }));
-  }
-
-  if (cyberwareToCreate.length) {
-    await actor.createEmbeddedDocuments("Item", cyberwareToCreate, { sr2SkipBudget: true });
-  }
-
-  const existingBiowareNames = new Set(
-    actor.items.filter((i) => i.type === "bioware").map((i) => sr2NormalizeCatalogName(i.name)),
-  );
-  const biowareToCreate = [];
-  for (const biowareName of archetype.bioware || []) {
-    const key = sr2NormalizeCatalogName(biowareName);
-    if (!key || existingBiowareNames.has(key)) continue;
-    biowareToCreate.push(await sr2BuildBiowareItemData(biowareName, { installed: true }));
-  }
-
-  if (biowareToCreate.length) {
-    await actor.createEmbeddedDocuments("Item", biowareToCreate, { sr2SkipBudget: true });
-  }
-
-  const existingSpellNames = new Set(
-    actor.items.filter((i) => i.type === "spell").map((i) => sr2NormalizeCatalogName(i.name)),
-  );
-  const spellsToCreate = [];
-  const isSpellcaster =
-    Boolean(archetype.magic?.awakened) && !Boolean(archetype.magic?.physicalAdept);
-  if (isSpellcaster) {
-    for (const spell of archetype.spells || []) {
-      const spellName = String(spell?.name || "").trim();
-      if (!spellName) continue;
-      const key = sr2NormalizeCatalogName(spellName);
-      if (existingSpellNames.has(key)) continue;
-      spellsToCreate.push(await sr2BuildSpellItemData(spellName, { force: spell.force ?? 1 }));
-    }
-  }
-
-  if (spellsToCreate.length) {
-    await actor.createEmbeddedDocuments("Item", spellsToCreate, { sr2SkipBudget: true });
-  }
-
-  await sr2SyncFreeLanguageSkills(actor);
-  await sr2RepairLegacySkillAllocatedRatings(actor);
-  await actor.setFlag("shadowrun2e", "followerBootstrapApplied", true);
-
-  const shouldOfferGearPurchase = !usesContactArchetype;
-  if (shouldOfferGearPurchase && !actor.getFlag("shadowrun2e", "gearPurchaseOffered")) {
-    try {
-      new SR2GearPurchaseApp(actor, { archetypeKey }).render(true);
-      await actor.setFlag("shadowrun2e", "gearPurchaseOffered", true);
-    } catch (error) {
-      console.error("SR2E | Failed to open gear purchase panel:", error);
-    }
-  }
+Hooks.on("createActor", (actor, options, userId) => {
+  if (!options?.sr2OfferGear || userId !== game.user.id || actor.type !== "follower") return;
+  const archetypeKey = actor.system.details.archetype;
+  new SR2GearPurchaseApp(actor, { archetypeKey }).render(true);
 });
 
 /* -------------------------------------------- */
@@ -335,11 +153,8 @@ Hooks.on("createActor", async function (actor, options, userId) {
 
 Hooks.on("createActor", async function (actor, options, userId) {
   if (typeof userId === "string" && userId !== game.user.id) return;
-  if (!["character", "contact", "follower"].includes(actor.type)) return;
+  if (actor.type !== "character") return;
   if (actor.getFlag("shadowrun2e", "metatypeBaselineApplied")) return;
-
-  // If this actor is being created from a follower archetype, let the archetype bootstrap set values.
-  if (actor.type === "follower" && actor.system?.details?.archetype) return;
 
   const metatype = actor.system?.details?.metatype || "human";
   const bounds = sr2GetRacialAttributeBounds(metatype);
@@ -380,168 +195,6 @@ Hooks.on("createActor", async function (actor, options, userId) {
   }
 
   await actor.setFlag("shadowrun2e", "metatypeBaselineApplied", true);
-});
-
-Hooks.on("createActor", async function (actor, options, userId) {
-  if (typeof userId === "string" && userId !== game.user.id) return;
-  if (actor.type !== "contact") return;
-
-  if (actor.getFlag("shadowrun2e", "contactBootstrapApplied")) {
-    await sr2RepairLegacySkillAllocatedRatings(actor);
-    await sr2SyncFreeLanguageSkills(actor);
-    return;
-  }
-
-  const archetypeKey = actor.system?.details?.archetype;
-  const archetype = archetypeKey ? SR2_CONTACT_ARCHETYPES[archetypeKey] : null;
-  if (!archetype) {
-    await sr2SyncFreeLanguageSkills(actor);
-    return;
-  }
-
-  // Apply metatype first so the metatype-change hook doesn't overwrite template attribute values.
-  if (archetype.metatype && actor.system?.details?.metatype !== archetype.metatype) {
-    await actor.update({ "system.details.metatype": archetype.metatype }, { render: false });
-  }
-
-  const updates = {};
-
-  for (const [attributeKey, value] of Object.entries(archetype.attributes || {})) {
-    updates[`system.attributes.${attributeKey}.value`] = value;
-  }
-
-  if (archetype.magic) {
-    updates["system.magic.awakened"] = Boolean(archetype.magic.awakened);
-    updates["system.magic.physicalAdept"] = Boolean(archetype.magic.physicalAdept);
-    updates["system.magic.tradition"] = archetype.magic.tradition || "";
-
-    const hasExplicitMagicValue = typeof archetype.attributes?.magic === "number";
-    if ((archetype.magic.awakened || archetype.magic.physicalAdept) && !hasExplicitMagicValue) {
-      updates["system.attributes.magic.value"] = Math.max(
-        actor.system.attributes.magic.value || 0,
-        6,
-      );
-    }
-  }
-
-  // Standardize contact name on create (Archetype - Leader).
-  const leaderId = actor.system?.details?.leaderId;
-  const leaderName = leaderId ? game.actors.get(leaderId)?.name || "" : "";
-  const archetypeLabel = archetype.label || "Contact";
-  updates["name"] = leaderName ? `${archetypeLabel} - ${leaderName}` : `${archetypeLabel}`;
-
-  const existingBio = actor.system?.biography;
-  const shouldSetBiography = !String(existingBio || "").trim();
-
-  if (Object.keys(updates).length) {
-    await actor.update(updates);
-    try {
-      globalThis.ui?.actors?.render?.();
-    } catch (err) {
-      // Ignore.
-    }
-  }
-
-  if (shouldSetBiography) {
-    const biography = await sr2BuildContactBiography({ archetype, leaderName });
-    const currentBio = actor.system?.biography;
-    if (biography && !String(currentBio || "").trim()) {
-      await actor.update({ "system.biography": biography });
-    }
-  }
-
-  const normalizedSkillKey = (baseSkill, concentration, specialization) =>
-    `${sr2NormalizeCatalogName(baseSkill)}|${sr2NormalizeCatalogName(concentration)}|${sr2NormalizeCatalogName(specialization)}`;
-
-  const existingSkillKeys = new Set(
-    actor.items
-      .filter((i) => i.type === "skill")
-      .map((i) =>
-        normalizedSkillKey(
-          i.system?.baseSkill || i.name,
-          i.system?.concentration,
-          i.system?.specialization,
-        ),
-      ),
-  );
-
-  const skillsToCreate = [];
-  for (const skill of archetype.skills || []) {
-    const key = normalizedSkillKey(skill.baseSkill, skill.concentration, skill.specialization);
-    if (existingSkillKeys.has(key)) continue;
-    const allocatedRating = Number(skill.allocatedRating ?? skill.baseRating) || 0;
-    skillsToCreate.push({
-      name: skill.baseSkill,
-      type: "skill",
-      system: {
-        baseSkill: skill.baseSkill,
-        allocatedRating,
-        baseRating: skill.baseRating ?? 0,
-        concentrationRating: skill.concentrationRating ?? 0,
-        specializationRating: skill.specializationRating ?? 0,
-        concentration: skill.concentration ?? "",
-        specialization: skill.specialization ?? "",
-        category: skill.category ?? "active",
-        requiresConcentration: false,
-      },
-    });
-  }
-
-  if (skillsToCreate.length) {
-    await actor.createEmbeddedDocuments("Item", skillsToCreate, { sr2SkipBudget: true });
-  }
-
-  const existingCyberwareNames = new Set(
-    actor.items.filter((i) => i.type === "cyberware").map((i) => sr2NormalizeCatalogName(i.name)),
-  );
-  const cyberwareToCreate = [];
-  for (const cyberwareName of archetype.cyberware || []) {
-    const key = sr2NormalizeCatalogName(cyberwareName);
-    if (!key || existingCyberwareNames.has(key)) continue;
-    cyberwareToCreate.push(await sr2BuildCyberwareItemData(cyberwareName, { installed: true }));
-  }
-
-  if (cyberwareToCreate.length) {
-    await actor.createEmbeddedDocuments("Item", cyberwareToCreate, { sr2SkipBudget: true });
-  }
-
-  const existingBiowareNames = new Set(
-    actor.items.filter((i) => i.type === "bioware").map((i) => sr2NormalizeCatalogName(i.name)),
-  );
-  const biowareToCreate = [];
-  for (const biowareName of archetype.bioware || []) {
-    const key = sr2NormalizeCatalogName(biowareName);
-    if (!key || existingBiowareNames.has(key)) continue;
-    biowareToCreate.push(await sr2BuildBiowareItemData(biowareName, { installed: true }));
-  }
-
-  if (biowareToCreate.length) {
-    await actor.createEmbeddedDocuments("Item", biowareToCreate, { sr2SkipBudget: true });
-  }
-
-  const existingSpellNames = new Set(
-    actor.items.filter((i) => i.type === "spell").map((i) => sr2NormalizeCatalogName(i.name)),
-  );
-  const spellsToCreate = [];
-  const isSpellcaster =
-    Boolean(archetype.magic?.awakened) && !Boolean(archetype.magic?.physicalAdept);
-  if (isSpellcaster) {
-    for (const spell of archetype.spells || []) {
-      const spellName = String(spell?.name || "").trim();
-      if (!spellName) continue;
-      const key = sr2NormalizeCatalogName(spellName);
-      if (existingSpellNames.has(key)) continue;
-      spellsToCreate.push(await sr2BuildSpellItemData(spellName, { force: spell.force ?? 1 }));
-    }
-  }
-
-  if (spellsToCreate.length) {
-    await actor.createEmbeddedDocuments("Item", spellsToCreate, { sr2SkipBudget: true });
-  }
-
-  await sr2SyncFreeLanguageSkills(actor);
-  await sr2RepairLegacySkillAllocatedRatings(actor);
-  await actor.setFlag("shadowrun2e", "contactBootstrapApplied", true);
 });
 
 /* -------------------------------------------- */
@@ -728,6 +381,7 @@ function preloadHandlebarsTemplates() {
     "systems/shadowrun2e/templates/actor/spirit-sheet.html",
     "systems/shadowrun2e/templates/actor/ic-sheet.html",
     "systems/shadowrun2e/templates/item/item-sheet.html",
+    "systems/shadowrun2e/templates/apps/create-connection.html",
     "systems/shadowrun2e/templates/apps/quick-actions.html",
     "systems/shadowrun2e/templates/apps/audit-log.html",
     "systems/shadowrun2e/templates/apps/item-browser.html",

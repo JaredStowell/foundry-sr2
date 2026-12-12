@@ -27,8 +27,7 @@ describe("registerActorCreateDialogHooks", () => {
 });
 
 describe("installActorCreateDialogObserver", () => {
-  it("installs observer and scans forms immediately and after mutations", async () => {
-    vi.useFakeTimers();
+  it("scans once and deduplicates added forms without revisiting other windows", async () => {
     const enhancer = vi.fn();
     const forms = [{ id: "f1" }, { id: "f2" }];
     const observe = vi.fn();
@@ -50,13 +49,18 @@ describe("installActorCreateDialogObserver", () => {
     expect(observe).toHaveBeenCalledWith(document.body, { childList: true, subtree: true });
     expect(enhancer).toHaveBeenCalledTimes(2);
 
-    // Multiple mutations in same tick should still schedule one scan.
-    lastObserver.callback();
-    lastObserver.callback();
-    vi.runAllTimers();
-
-    expect(enhancer).toHaveBeenCalledTimes(4);
-    vi.useRealTimers();
+    const form = {
+      nodeType: 1, isConnected: true, matches: (q) => q === "form",
+      closest: () => null, querySelectorAll: () => [],
+    };
+    const div = { ...form, matches: () => false };
+    const detached = { ...form, isConnected: false };
+    lastObserver.callback([{ addedNodes: [div, form, detached] }]);
+    lastObserver.callback([{ addedNodes: [form] }]);
+    await Promise.resolve();
+    expect(document.querySelectorAll).toHaveBeenCalledOnce();
+    expect(enhancer).toHaveBeenCalledTimes(3);
+    expect(enhancer).toHaveBeenLastCalledWith(null, form);
   });
 
   it("no-ops for non-function enhancer and duplicate install", () => {

@@ -1,10 +1,12 @@
 import {
-  SR2_CONTACT_ARCHETYPES,
-  SR2_FOLLOWER_ARCHETYPES,
   SR2_METATYPE_VALUES,
   sr2AreContactLevelsEnabled,
   sr2GetAllowedMetatypesForPriority,
 } from "./actor-creation.js";
+
+import { sr2EscapeHtml as escapeHtml } from "./utils/html.js";
+import { SR2_SPIRIT_TYPES, sr2ControllerOptions } from "./actor/connections.js";
+import { sr2ConnectionChoices, sr2ConnectionName } from "./actor/connection-templates.js";
 
 export function sr2GetActorTypeLabel(type) {
   const labels = {
@@ -73,6 +75,7 @@ export function sr2EnhanceActorCreateDialog(app, html) {
   const form = $html.is("form") ? $html : $html.find("form");
   if (!form.length) return;
 
+  if (form.find(".sr2-create-extras").length) return;
   const typeSelect = form.find('select[name="type"]');
   if (!typeSelect.length) return;
 
@@ -89,12 +92,13 @@ export function sr2EnhanceActorCreateDialog(app, html) {
   if (!isSR2ActorCreateDialog) return;
 
   typeSelect.find("option").each((_, el) => {
-    if (!el.value) return;
-    el.textContent = sr2GetActorTypeLabel(el.value);
+    const type = el.value;
+    if (!type) return;
+    // Native select options without an explicit value inherit their label.
+    // Relabeling "spirit" must not change the submitted type to "Spirit".
+    el.value = type;
+    el.textContent = sr2GetActorTypeLabel(type);
   });
-
-  // Avoid injecting multiple times on re-renders
-  if (form.find(".sr2-create-extras").length) return;
 
   const priorityLetters = [
     { value: "", label: "" },
@@ -113,98 +117,17 @@ export function sr2EnhanceActorCreateDialog(app, html) {
     (m) => `<option value="${m}">${m.charAt(0).toUpperCase() + m.slice(1)}</option>`,
   ).join("");
 
-  const escapeHtml = (value) => {
-    if (globalThis.foundry?.utils?.escapeHTML) return foundry.utils.escapeHTML(String(value));
-    return String(value).replace(
-      /[&<>"']/g,
-      (c) =>
-        ({
-          "&": "&amp;",
-          "<": "&lt;",
-          ">": "&gt;",
-          '"': "&quot;",
-          "'": "&#039;",
-        })[c],
-    );
-  };
-
-  const followerArchetypeOptionsHtml = [
-    `<option value=""></option>`,
-    ...Object.entries(SR2_FOLLOWER_ARCHETYPES).map(
-      ([key, data]) => `<option value="${key}">${data.label}</option>`,
-    ),
-  ].join("");
-
-  const contactArchetypeOptionsHtml = [
-    `<option value=""></option>`,
-    ...Object.entries(SR2_CONTACT_ARCHETYPES).map(
-      ([key, data]) => `<option value="${key}">${data.label}</option>`,
-    ),
-  ].join("");
-
   const contactLevelsEnabled = sr2AreContactLevelsEnabled();
-
-  const followerFromContactsOptionsHtml = (() => {
-    if (!contactLevelsEnabled) return followerArchetypeOptionsHtml;
-
-    const gangTribeKeys = ["gangMember", "tribesman"];
-    const gangTribeOptions = gangTribeKeys
-      .filter((k) => SR2_FOLLOWER_ARCHETYPES[k])
-      .map((k) => `<option value="${k}">${SR2_FOLLOWER_ARCHETYPES[k].label}</option>`);
-
-    const contactOptions = Object.entries(SR2_CONTACT_ARCHETYPES).map(
-      ([key, data]) => `<option value="${key}">${data.label}</option>`,
-    );
-
-    return [
-      `<option value=""></option>`,
-      ...(gangTribeOptions.length
-        ? [`<option value="" disabled>— Gang/Tribe —</option>`, ...gangTribeOptions]
-        : []),
-      `<option value="" disabled>— Contacts —</option>`,
-      ...contactOptions,
-    ].join("");
-  })();
-
-  const currentUser = globalThis.game?.user;
-  const ownershipLevels = globalThis.CONST?.DOCUMENT_OWNERSHIP_LEVELS;
-  const visibleLevel = ownershipLevels?.LIMITED ?? ownershipLevels?.OBSERVER ?? 1;
-
-  const leaderActors = (
-    globalThis.game?.actors?.filter((a) => a.type === "character") ?? []
-  ).filter((a) => {
-    if (!currentUser) return true;
-    if (currentUser.isGM) return true;
-    if (typeof a?.testUserPermission === "function") {
-      return a.testUserPermission(currentUser, visibleLevel);
-    }
-    const ownership = a?.ownership;
-    const level = ownership?.[currentUser.id] ?? ownership?.default;
-    return (Number(level) || 0) >= visibleLevel;
-  });
-  const leaderOptionsHtml = [
-    `<option value=""></option>`,
-    ...leaderActors.map((a) => `<option value="${a.id}">${escapeHtml(a.name)}</option>`),
-  ].join("");
-
-  const spiritTypeOptionsHtml = `
-      <option value=""></option>
-      <option value="elemental">Elemental</option>
-      <option value="nature">Nature Spirit</option>
-      <option value="city">City Spirit</option>
-      <option value="hearth">Hearth Spirit</option>
-      <option value="ancestor">Ancestor Spirit</option>
-      <option value="task">Task Spirit</option>
-      <option value="guidance">Guidance Spirit</option>
-      <option value="plant">Plant Spirit</option>
-      <option value="beast">Beast Spirit</option>
-      <option value="water">Water Elemental</option>
-      <option value="air">Air Elemental</option>
-      <option value="earth">Earth Elemental</option>
-      <option value="fire">Fire Elemental</option>
-      <option value="man">Man Spirit</option>
-      <option value="toxic">Toxic Spirit</option>
-    `;
+  const optionsFor = (items) =>
+    '<option value=""></option>' +
+    items
+      .map(({ id, name }) => `<option value="${escapeHtml(id)}">${escapeHtml(name)}</option>`)
+      .join("");
+  const leaderOptionsHtml = optionsFor(sr2ControllerOptions("contact"));
+  const controllerOptionsHtml = optionsFor(sr2ControllerOptions("spirit"));
+  const spiritTypeOptionsHtml = optionsFor(
+    Object.entries(SR2_SPIRIT_TYPES).map(([id, name]) => ({ id, name })),
+  );
 
   const extrasHtml = `
       <div class="sr2-create-extras">
@@ -250,7 +173,7 @@ export function sr2EnhanceActorCreateDialog(app, html) {
           <div class="form-group">
             <label class="sr2-archetype-label">Archetype</label>
             <div class="form-fields">
-              <select name="system.details.archetype" class="sr2-archetype-select">${followerArchetypeOptionsHtml}</select>
+              <select name="system.details.archetype" class="sr2-archetype-select"></select>
             </div>
           </div>
           <div class="form-group">
@@ -259,6 +182,16 @@ export function sr2EnhanceActorCreateDialog(app, html) {
               <select name="system.details.leaderId" class="sr2-leader-select">${leaderOptionsHtml}</select>
             </div>
           </div>
+          ${
+            contactLevelsEnabled
+              ? `<div class="form-group sr2-contact-level">
+            <label>Contact Level</label>
+            <select name="system.details.contactLevel" data-dtype="Number">
+              <option value="1">Level 1</option><option value="2">Level 2</option><option value="3">Level 3</option>
+            </select>
+          </div>`
+              : ""
+          }
         </div>
         <div class="sr2-create-vehicle-details">
           <h3>Vehicle</h3>
@@ -319,6 +252,10 @@ export function sr2EnhanceActorCreateDialog(app, html) {
         </div>
         <div class="sr2-create-spirit-details">
           <h3 class="sr2-spirit-details-title">Spirit</h3>
+          <div class="form-group">
+            <label class="sr2-spirit-owner-label">Summoner</label>
+            <select name="system.summonerId">${controllerOptionsHtml}</select>
+          </div>
           <div class="form-group">
             <label class="sr2-spirit-type-label">Spirit Type</label>
             <div class="form-fields">
@@ -397,10 +334,10 @@ export function sr2EnhanceActorCreateDialog(app, html) {
     });
   }
 
-  const leaderNameById = leaderActors.reduce((acc, a) => {
-    acc[a.id] = a.name;
-    return acc;
-  }, {});
+  let customContactName = "";
+  nameInput.on("input", () => {
+    if (typeSelect.val() === "contact") customContactName = nameInput.val();
+  });
 
   const nameByTypeKey = "sr2NameByType";
   const currentTypeKey = "sr2CurrentActorType";
@@ -426,39 +363,13 @@ export function sr2EnhanceActorCreateDialog(app, html) {
 
     const map = nameInput.data(nameByTypeKey) || {};
 
-    if (type === "follower") {
-      const archetypeKey = archetypeSection.find("select.sr2-archetype-select").val();
-      const leaderId = archetypeSection.find("select.sr2-leader-select").val();
-
-      const archetypeLabel = archetypeKey
-        ? contactLevelsEnabled && SR2_CONTACT_ARCHETYPES[archetypeKey]?.label
-          ? SR2_CONTACT_ARCHETYPES[archetypeKey].label
-          : SR2_FOLLOWER_ARCHETYPES[archetypeKey]?.label || "Follower"
-        : "Follower";
-      const leaderName = leaderId ? leaderNameById[leaderId] || "" : "";
-
-      let name = archetypeLabel === "Follower" ? "Follower" : `${archetypeLabel} Follower`;
-      if (leaderName) name = `${name} - ${leaderName}`;
-
-      nameInput.val(name);
-      nameInput.prop("readonly", true);
-      return;
-    }
-
-    if (type === "contact") {
-      const contactKey = archetypeSection.find("select.sr2-archetype-select").val();
-      const leaderId = archetypeSection.find("select.sr2-leader-select").val();
-
-      const contactLabel = contactKey
-        ? SR2_CONTACT_ARCHETYPES[contactKey]?.label || "Contact"
-        : "Contact";
-      const leaderName = leaderId ? leaderNameById[leaderId] || "" : "";
-
-      let name = `${contactLabel}`;
-      if (leaderName) name = `${name} - ${leaderName}`;
-
-      nameInput.val(name);
-      nameInput.prop("readonly", true);
+    if (type === "follower" || type === "contact") {
+      const archetype = archetypeSection.find(".sr2-archetype-select").val();
+      const id = archetypeSection.find(".sr2-leader-select").val();
+      const template = sr2ConnectionChoices(type, contactLevelsEnabled)[archetype];
+      const suggested = sr2ConnectionName(type, template, game.actors?.get?.(id)?.name);
+      nameInput.val(type === "contact" && customContactName ? customContactName : suggested);
+      nameInput.prop("readonly", type === "follower");
       return;
     }
 
@@ -473,8 +384,9 @@ export function sr2EnhanceActorCreateDialog(app, html) {
     const autoDefault = autoDefaults[type];
 
     if (autoDefault) {
-      nameInput.val(autoDefault);
-      nameInput.prop("readonly", true);
+      const fixed = type === "vehicle" || type === "cyberdeck";
+      nameInput.val(fixed ? autoDefault : map[type] || autoDefault);
+      nameInput.prop("readonly", fixed);
       return;
     }
 
@@ -489,26 +401,9 @@ export function sr2EnhanceActorCreateDialog(app, html) {
     const select = archetypeSection.find("select.sr2-archetype-select");
     if (!select.length) return;
 
-    const current = select.val();
-    let options = `<option value=""></option>`;
-
-    if (type === "follower") {
-      options = followerFromContactsOptionsHtml;
-    } else if (type === "contact") {
-      options = contactArchetypeOptionsHtml;
-    }
-
-    const last = select.data("__sr2eArchetypeOptionsType");
-    if (last === type) return;
-
-    select.html(options);
-
-    if (current && select.find(`option[value="${current}"]`).length) {
-      select.val(current);
-    } else {
-      select.val("");
-    }
-
+    if (select.data("__sr2eArchetypeOptionsType") === type) return;
+    const choices = Object.entries(sr2ConnectionChoices(type, contactLevelsEnabled));
+    select.html(optionsFor(choices.map(([id, entry]) => ({ id, name: entry.label }))));
     select.data("__sr2eArchetypeOptionsType", type);
   }
 
@@ -830,6 +725,11 @@ export function sr2EnhanceActorCreateDialog(app, html) {
     applyArchetypeOptions(type);
     archetypeSection.toggle(showArchetype);
     archetypeSection.find("select").prop("disabled", !showArchetype);
+    archetypeSection
+      .find(".sr2-contact-level")
+      .toggle(type === "contact")
+      .find("select")
+      .prop("disabled", type !== "contact");
 
     vehicleSection.toggle(showVehicle);
     sr2SetTemplateFieldsEnabled(vehicleSection.find("select, input"), false);
@@ -841,6 +741,7 @@ export function sr2EnhanceActorCreateDialog(app, html) {
 
     spiritSection.find(".sr2-spirit-details-title").text(spiritLabel);
     spiritSection.find(".sr2-spirit-type-label").text(`${spiritLabel} Type`);
+    spiritSection.find(".sr2-spirit-owner-label").text(type === "critter" ? "Handler" : "Summoner");
     spiritSection.toggle(showSpirit);
     spiritSection.find("select").prop("disabled", !showSpirit);
 

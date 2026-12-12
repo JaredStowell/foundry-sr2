@@ -29,6 +29,7 @@ import { sr2QueueActorEdit, sr2SaveSheetFields, sr2WriteValues } from "./documen
 import {
   sr2ControllerView, sr2LinkedActors, sr2OpenLinkedActor, sr2ValidateConnection,
 } from "./connections.js";
+import { sr2OpenConnectionDialog } from "./create-connection.js";
 import { sr2SaveSkill } from "./skill-edits.js";
 import { sr2FundedItems } from "./purchases.js";
 import { sr2FocusPools, sr2FocusRefreshPatch } from "./focus-pools.js";
@@ -690,11 +691,14 @@ export class SR2ActorSheet extends ActorSheet {
 
     // Leader quick-open (followers)
     html.find(".open-leader, .open-connection").click(sr2OpenLinkedActor);
-    html.find(".sr2-add-contact").click(this._onAddContact.bind(this));
-    html.find(".sr2-add-follower, .sr2-add-gang-member").click(this._onAddFollower.bind(this));
-    html.find(".sr2-add-spirit").click(this._onAddSpirit.bind(this));
-    html.find(".sr2-add-critter").click(this._onAddCritter.bind(this));
-    html.find(".sr2-add-ic").click(this._onAddIC.bind(this));
+    for (const type of ["contact", "follower", "spirit", "critter", "ic"]) {
+      const selector = type === "follower" ? ".sr2-add-follower, .sr2-add-gang-member" : `.sr2-add-${type}`;
+      html.find(selector).click((event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        return sr2OpenConnectionDialog(this.actor, type, event.currentTarget.dataset.archetype);
+      });
+    }
     html.find(".sr2-adjust-contacts").click(this._onAdjustContacts.bind(this));
     html.find(".sr2-toggle-extra").click(this._onToggleExtra.bind(this));
     html.find(".sr2-complete-creation").click(this._onCompleteCreation.bind(this));
@@ -1040,152 +1044,6 @@ export class SR2ActorSheet extends ActorSheet {
       `Character creation completed. Starting cash: ¥${finalNuyen}. Karma Pool: ${startingKarmaPool}.`,
     );
     return finalized;
-  }
-
-  async _sr2OpenActorCreateDialogWithDefaults({ type, leaderId = null, archetype = null }) {
-    const applyDefaults = (app, html) => {
-      try {
-        // Normalize to a root element
-        const root = html?.[0] ?? html;
-        if (!root) return false;
-
-        const form = root.matches?.("form") ? root : root.querySelector?.("form");
-        if (!form) return false;
-
-        const typeSelect = form.querySelector('select[name="type"]');
-        if (!typeSelect) return false;
-
-        // Only target the "Create Actor" dialog for this system.
-        // Some Foundry versions use different create-dialog classes/hooks, so keep this check permissive.
-        const optionValues = Array.from(typeSelect.options || []).map((o) => o.value);
-        const isSR2ActorCreateDialog =
-          optionValues.includes("character") &&
-          (optionValues.includes("contact") ||
-            optionValues.includes("follower") ||
-            optionValues.includes("spirit"));
-        if (!isSR2ActorCreateDialog) return false;
-        if (!optionValues.includes(type)) return false;
-
-        // Prefer setting after other render-hook enhancers have injected fields/handlers.
-        setTimeout(() => {
-          try {
-            if (typeSelect.value !== type) {
-              typeSelect.value = type;
-              typeSelect.dispatchEvent(new Event("change", { bubbles: true }));
-            }
-
-            if (leaderId) {
-              const leaderSelect = form.querySelector('select[name="system.details.leaderId"]');
-              if (leaderSelect) {
-                leaderSelect.value = leaderId;
-                leaderSelect.dispatchEvent(new Event("change", { bubbles: true }));
-              }
-            }
-
-            if (archetype !== null) {
-              const archetypeSelect = form.querySelector('select[name="system.details.archetype"]');
-              if (archetypeSelect) {
-                archetypeSelect.value = archetype;
-                archetypeSelect.dispatchEvent(new Event("change", { bubbles: true }));
-              }
-            }
-          } catch (err) {
-            console.warn("SR2E | Failed to prefill Create Actor dialog:", err);
-          }
-        }, 0);
-
-        return true;
-      } catch (err) {
-        console.warn("SR2E | Failed to open Create Actor dialog:", err);
-        return false;
-      }
-    };
-
-    let applied = false;
-    const handler = (app, html) => {
-      if (applied) return;
-      applied = applyDefaults(app, html);
-      if (!applied) return;
-      cleanup();
-    };
-
-    const cleanup = () => {
-      try {
-        Hooks.off("renderActorCreateDialog", handler);
-      } catch (_) {}
-      try {
-        Hooks.off("renderDialog", handler);
-      } catch (_) {}
-      try {
-        Hooks.off("renderDocumentCreateDialog", handler);
-      } catch (_) {}
-      try {
-        Hooks.off("renderDocumentCreationDialog", handler);
-      } catch (_) {}
-    };
-
-    // Foundry versions differ: create-actor can fire multiple render hooks depending on version.
-    Hooks.on("renderActorCreateDialog", handler);
-    Hooks.on("renderDialog", handler);
-    Hooks.on("renderDocumentCreateDialog", handler);
-    Hooks.on("renderDocumentCreationDialog", handler);
-
-    // Safety: don't leave hooks installed if something unexpected happens.
-    setTimeout(() => {
-      if (!applied) cleanup();
-    }, 10000);
-
-    return Actor.createDialog({ type });
-  }
-
-  async _onAddContact(event) {
-    event.preventDefault();
-    event.stopPropagation();
-
-    return this._sr2OpenActorCreateDialogWithDefaults({
-      type: "contact",
-      leaderId: this.actor.id,
-    });
-  }
-
-  async _onAddFollower(event) {
-    event.preventDefault();
-    event.stopPropagation();
-
-    const archetype = event.currentTarget?.dataset?.archetype ?? "";
-
-    return this._sr2OpenActorCreateDialogWithDefaults({
-      type: "follower",
-      leaderId: this.actor.id,
-      archetype,
-    });
-  }
-
-  async _onAddSpirit(event) {
-    event.preventDefault();
-    event.stopPropagation();
-
-    return this._sr2OpenActorCreateDialogWithDefaults({
-      type: "spirit",
-    });
-  }
-
-  async _onAddCritter(event) {
-    event.preventDefault();
-    event.stopPropagation();
-
-    return this._sr2OpenActorCreateDialogWithDefaults({
-      type: "critter",
-    });
-  }
-
-  async _onAddIC(event) {
-    event.preventDefault();
-    event.stopPropagation();
-
-    return this._sr2OpenActorCreateDialogWithDefaults({
-      type: "ic",
-    });
   }
 
   _getNormalizedLifestylesFromActor() {
