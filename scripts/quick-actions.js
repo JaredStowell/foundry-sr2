@@ -110,6 +110,7 @@ export function initializeQuickActions() {
     if (sr2SameDocument(actor, sr2QuickActionsApp?.actor)) refresh();
   };
   Hooks.on("updateActor", refreshActor);
+  Hooks.on("sr2OperationChanged", refreshActor);
   for (const event of ["createItem", "updateItem", "deleteItem"]) {
     Hooks.on(event, (item) => refreshActor(item.parent));
   }

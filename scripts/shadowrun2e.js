@@ -36,6 +36,7 @@ import {
   sr2SyncFreeLanguageSkills,
 } from "./actor-creation.js";
 import { sr2EnhanceActorCreateDialog } from "./create-actor-dialog.js";
+import { registerOperationHooks } from "./hooks/operation.js";
 import { registerPoolAutoRefreshHooks } from "./hooks/pool-auto-refresh.js";
 import { registerActorRuleHooks } from "./hooks/actor-rules.js";
 import {
@@ -112,6 +113,7 @@ Hooks.once("init", async function () {
   registerHandlebarsHelpers();
 
   // SR2 rules: dice pools refresh at the start of the acting character's turn.
+  registerOperationHooks();
   registerPoolAutoRefreshHooks();
 
   // Token quick actions popup

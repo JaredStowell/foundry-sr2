@@ -299,6 +299,129 @@ describe("SR2Actor derived augmentation handling", () => {
     expect(actor.system.pools.hacking.max).toBe(10);
   });
 
+  it("uses only active equipment in the selected mode, with wounds applied once across repeated preparation", async () => {
+    const SR2Actor = await loadActorClass();
+    const { sr2OperationProfile } = await import("../../../scripts/rules/operation.js");
+    const deck = {
+      id: "deck",
+      type: "cyberdeck",
+      name: "Deck",
+      isOwner: true,
+      system: { responseIncrease: 2 },
+    };
+    const backup = {
+      id: "backup",
+      type: "cyberdeck",
+      name: "Backup",
+      isOwner: true,
+      system: { responseIncrease: 1 },
+    };
+    const rig = {
+      type: "cyberware",
+      name: "Vehicle Ctrl Rig 2",
+      system: { installed: true, rating: 2, mods: "+4RCT,+2INI" },
+    };
+    game.actors.__set(deck);
+    game.actors.__set(backup);
+    const actor = createCharacterActor(SR2Actor, {
+      items: [rig, { type: "skill", system: { baseSkill: "Computer", baseRating: 5 } }],
+      system: {
+        operation: { mode: "physical", deckId: deck.id },
+        health: { physical: { value: 0, max: 10 }, stun: { value: 0, max: 10 } },
+      },
+    });
+    const verify = (mode, formula, hacking) => {
+      actor.system.operation.mode = mode;
+      actor.prepareDerivedData();
+      actor.prepareDerivedData();
+      const terms = sr2GetInitiativeTerms(actor);
+      expect(terms.compactFormula).toBe(formula);
+      expect(actor.system.initiative).toMatchObject({ dice: terms.dice, base: terms.base });
+      expect(actor.getRollData().actor.initiative).toMatchObject({
+        dice: terms.dice,
+        base: terms.base,
+      });
+      expect(actor.system.pools.hacking.max).toBe(hacking);
+    };
+    try {
+      verify("physical", "1d6+4", 13);
+      verify("rigged", "3d6+8", 13);
+      expect(actor.system.pools.control.max).toBe(8);
+      verify("matrix", "3d6+8", 13);
+      verify("cybernetic", "4d6+8", 13);
+      verify("keyboard", "3d6+2", 7);
+      verify("terminal", "1d6+2", 0);
+      actor.system.operation.deckId = "backup";
+      verify("matrix", "2d6+6", 11);
+      actor.system.health.physical.value = 6;
+      actor.system.health.stun.value = 3;
+      verify("physical", "1d6+1", 11);
+      verify("matrix", "2d6+3", 11);
+      verify("rigged", "3d6+5", 11);
+      expect(sr2OperationProfile(actor).natural).toBe(4);
+      rig.system.installed = false;
+      verify("rigged", "1d6+1", 11);
+      expect(sr2OperationProfile(actor).warning).toContain("control rig");
+      actor.system.operation.deckId = "missing";
+      verify("matrix", "1d6+1", 9);
+      expect(sr2OperationProfile(actor).warning).toContain("accessible deck");
+    } finally {
+      game.actors.__clear();
+    }
+  });
+
+  it("excludes physical boosts from Matrix and rigged rolls and hides inaccessible decks", async () => {
+    const SR2Actor = await loadActorClass();
+    const { sr2OperationView } = await import("../../../scripts/rules/operation.js");
+    const actor = createCharacterActor(SR2Actor, {
+      system: { operation: { mode: "matrix", deckId: "hidden" } },
+      items: [
+        {
+          type: "cyberware",
+          name: "Wired Reflexes 1",
+          system: { installed: true, mods: "+2RCT,+1INI" },
+        },
+      ],
+    });
+    const hidden = {
+      type: "cyberdeck",
+      id: "hidden",
+      name: "Secret",
+      isOwner: false,
+      system: { responseIncrease: 4 },
+    };
+    const visible = {
+      type: "cyberdeck",
+      id: "visible",
+      name: "Mine",
+      isOwner: true,
+      system: { responseIncrease: 1 },
+    };
+    vi.stubGlobal("game", {
+      ...game,
+      user: { isGM: false },
+      actors: new Map([
+        ["hidden", hidden],
+        ["visible", visible],
+      ]),
+    });
+    try {
+      actor.prepareDerivedData();
+      expect(sr2OperationView(actor).decks.map((d) => d.name)).toEqual(["Mine"]);
+      expect(sr2GetInitiativeTerms(actor).compactFormula).toBe("2d6+6");
+      expect(actor.system.pools.hacking.max).toBe(4);
+      actor.system.operation.deckId = "visible";
+      actor.prepareDerivedData();
+      expect(sr2GetInitiativeTerms(actor).compactFormula).toBe("2d6+6");
+      visible.system.responseIncrease = 0;
+      actor.prepareDerivedData();
+      expect(sr2GetInitiativeTerms(actor).compactFormula).toBe("1d6+4");
+      expect(actor.system.attributes.reaction.value).toBe(6);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each(["Vehicle Ctrl Rig 2", "Vehicle Control Rig 2", "Control Rig II", "VCR 2"])(
     "counts %s once and keeps physical reflexes out of the rigged pool",
     async (name) => {

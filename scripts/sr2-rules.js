@@ -499,6 +499,25 @@ export function sr2ReadSkillRatings(system = {}) {
   };
 }
 
+export function sr2GetEffectiveSkillRating(skill) {
+  if (!skill) return 0;
+
+  const { baseRating, concentrationRating, specializationRating } = sr2ReadSkillRatings(
+    skill.system,
+  );
+
+  return Math.max(baseRating, concentrationRating, specializationRating);
+}
+
+export function sr2GetHighestSkillRatingByBaseSkill(actor, baseSkillName) {
+  const skills =
+    actor?.items?.filter?.(
+      (item) => item.type === "skill" && item.system?.baseSkill === baseSkillName,
+    ) || [];
+  if (skills.length === 0) return 0;
+  return Math.max(...skills.map((skill) => sr2GetEffectiveSkillRating(skill)));
+}
+
 // Clamp before deriving all four fields together, regardless of the editor.
 export function sr2SkillAllocationPatch(system, requested, creationMode) {
   if (system.isFree) return {};

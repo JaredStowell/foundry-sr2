@@ -365,7 +365,10 @@ async function checkSaves() {
 }
 
 async function checkIdentity() {
-  const makeCaster = (force) => runner([item("spell", "spell", { force })]);
+  const makeCaster = (force) => runner([
+    item("spell", "spell", { force, drain: "(F/2)M" }),
+    item("skill", "Sorcery", { baseSkill: "Sorcery", baseRating: 5 }),
+  ], { magic: { awakened: true }, attributes: { magic: { value: 6 } } });
   const world = makeCaster(3);
   const tokenActor = makeCaster(6);
   world.uuid = "Actor.runner";
@@ -378,8 +381,9 @@ async function checkIdentity() {
   game.actors = Collection.from([world]);
   let invoked;
   for (const actor of [world, tokenActor]) {
-    actor.sheet._onSpellCast = async (ev) => {
-      invoked = actor.items.get(ev.currentTarget.dataset.itemId).system.force;
+    actor.sheet._showTargetNumberDialog = async (dice, title, type) => {
+      if (type === "spell") invoked = dice;
+      return { rolled: false };
     };
   }
   let macro;
@@ -394,11 +398,16 @@ async function checkIdentity() {
   await window.executeSR2Macro(...JSON.parse("[" + command[1] + "]"));
   compare("S07 cast from token macro uses token Force", invoked, 6);
   const popup = new SR2QuickActionsPopup({ token });
+  invoked = undefined;
   await popup._onSpellCast(event({ dataset: { itemId: "spell" } }));
   compare("Quick Actions initially uses the exact token", invoked, 6);
   token.actor = world;
   await popup._onSpellCast(event({ dataset: { itemId: "spell" } }));
   compare("S08 popup re-reads the actor after relinking", invoked, 3);
+  invoked = undefined;
+  world.system.magic.physicalAdept = true;
+  await popup._onSpellCast(event({ dataset: { itemId: "spell" } }));
+  compare("B16 an old Quick Action cannot cast after changing to adept", invoked, undefined);
   const accepted = await tokenActor.sheet._onPoolAdjust(
     event({ dataset: { pool: "combat", adjust: "1" } }),
   );

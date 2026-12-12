@@ -77,6 +77,7 @@ export function sr2BindRollPools(html, actor, pools, caps) {
   const onItem = (item) => onActor(item.parent);
   const watch = [
     ["updateActor", onActor],
+    ["sr2OperationChanged", onActor],
     ...["createItem", "updateItem", "deleteItem"].map((hook) => [hook, onItem]),
   ];
   for (const [hook, fn] of watch) Hooks.on(hook, fn);

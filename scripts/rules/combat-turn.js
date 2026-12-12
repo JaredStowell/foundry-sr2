@@ -1,3 +1,5 @@
+import { sr2ComputeMatrixInitiativeDice, sr2ComputeMatrixReaction } from "./matrix-rigging.js";
+
 export const SR2_COMBAT_PHASE_INTERVAL = 10;
 export const SR2_ACTION_ALLOWANCE = Object.freeze({
   free: 1,
@@ -28,14 +30,13 @@ export function sr2ComputeAdjustedReaction({
   const baseReaction = sr2BaseReaction({ quickness, intelligence, naturalReaction });
   const wounds = Number(woundModifier) || 0;
   const normalizedMode = String(mode || "physical").toLowerCase();
-  const normalizedInputMode = String(inputMode || "standard").toLowerCase();
-
   if (normalizedMode === "matrix") {
-    const halvedReaction =
-      normalizedInputMode === "keyboard" ? Math.max(1, Math.floor(baseReaction / 2)) : baseReaction;
-    const responseReactionBonus =
-      normalizedInputMode === "keyboard" ? 0 : Math.max(0, Number(responseIncrease) || 0) * 2;
-    return halvedReaction + responseReactionBonus + wounds;
+    return sr2ComputeMatrixReaction({
+      baseReaction,
+      inputMode,
+      responseIncrease,
+      woundModifier: wounds,
+    });
   }
 
   if (normalizedMode === "rigging") {
@@ -54,13 +55,9 @@ export function sr2ComputeInitiativeDice({
   inputMode = "standard",
 } = {}) {
   const normalizedMode = String(mode || "physical").toLowerCase();
-  const normalizedInputMode = String(inputMode || "standard").toLowerCase();
   const base = Math.max(1, Number(baseDice) || 1);
-
   if (normalizedMode === "matrix") {
-    const responseDice = Math.max(0, Number(responseIncrease) || 0);
-    const cyberneticDice = normalizedInputMode === "cybernetic" ? 1 : 0;
-    return base + responseDice + cyberneticDice;
+    return sr2ComputeMatrixInitiativeDice({ baseDice: base, inputMode, responseIncrease });
   }
 
   return base + Math.max(0, Number(initiativeDiceBonus) || 0);

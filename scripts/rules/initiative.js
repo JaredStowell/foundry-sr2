@@ -1,10 +1,17 @@
+import { sr2OperationProfile } from "./operation.js";
+
+export function sr2CanTakeInitiative(actor) {
+  return (
+    !["character", "contact", "follower"].includes(actor?.type) ||
+    !sr2OperationProfile(actor).incapacitated
+  );
+}
+
 // Keep sheet/chat rolls and core Combat rolls on the same numeric terms.
-export function sr2GetInitiativeTerms(actor) {
+export function sr2GetInitiativeTerms(actor, profile = sr2OperationProfile(actor)) {
   const system = actor?.system ?? {};
-  const initiative = system.initiative ?? {};
   const reaction = Number(system.attributes?.reaction?.value);
-  let dice = Number(initiative.dice);
-  let base = Number(initiative.base ?? reaction);
+  let { dice, base } = profile;
 
   if (["spirit", "critter", "ic"].includes(actor?.type)) {
     dice = 1;

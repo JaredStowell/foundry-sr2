@@ -43,7 +43,7 @@ function sourceMismatch(document, requested) {
   for (const [key, expected] of requested) {
     if (
       !(key.startsWith("system.") || key.startsWith("flags.shadowrun2e.focusSpent.")) ||
-      !(Number.isFinite(expected) || typeof expected === "boolean")
+      !(Number.isFinite(expected) || typeof expected === "boolean" || key.startsWith("system.operation."))
     )
       continue;
     const actual = foundry.utils.getProperty(source, key);

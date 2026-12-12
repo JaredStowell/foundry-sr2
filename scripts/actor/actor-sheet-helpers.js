@@ -1,5 +1,5 @@
 import { sr2QueueActorEdit, sr2WriteValues } from "./document-writes.js";
-import { sr2ReadSkillRatings } from "../sr2-rules.js";
+export { sr2GetEffectiveSkillRating, sr2GetHighestSkillRatingByBaseSkill } from "../sr2-rules.js";
 
 let skillsDataCache = null;
 let skillsDataCachePromise = null;
@@ -355,23 +355,4 @@ export function sr2FindWeaponSkill(actor, weapon) {
   }
 
   return null;
-}
-
-export function sr2GetEffectiveSkillRating(skill) {
-  if (!skill) return 0;
-
-  const { baseRating, concentrationRating, specializationRating } = sr2ReadSkillRatings(
-    skill.system,
-  );
-
-  return Math.max(baseRating, concentrationRating, specializationRating);
-}
-
-export function sr2GetHighestSkillRatingByBaseSkill(actor, baseSkillName) {
-  const skills =
-    actor?.items?.filter?.(
-      (item) => item.type === "skill" && item.system?.baseSkill === baseSkillName,
-    ) || [];
-  if (skills.length === 0) return 0;
-  return Math.max(...skills.map((skill) => sr2GetEffectiveSkillRating(skill)));
 }

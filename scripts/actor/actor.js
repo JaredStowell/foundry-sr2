@@ -5,7 +5,7 @@ import {
   sr2ComputeKarmaPoolTotal,
   sr2ComputeSpellLockAugmentationModifiers,
   sr2ParseFocusName,
-  sr2ReadSkillRatings,
+  sr2GetHighestSkillRatingByBaseSkill,
   sr2ResolveKarmaPoolBase,
 } from "../sr2-rules.js";
 import {
@@ -14,6 +14,7 @@ import {
   sr2EssenceSummary,
   sr2ParseAugmentationModifierString,
 } from "../rules/augmentation-effects.js";
+import { sr2OperationProfile } from "../rules/operation.js";
 import { sr2GetInitiativeTerms } from "../rules/initiative.js";
 import { sr2AcceptDeckChange, sr2DeckActorError } from "../rules/deck-limits.js";
 import { sr2ProgramUsage } from "../rules/matrix-rigging.js";
@@ -60,7 +61,6 @@ export class SR2Actor extends Actor {
     // Calculate derived attributes
     this._calculateDerivedAttributes(systemData, modifiers);
     this._calculateConditionMonitors(systemData);
-    this._calculateInitiative(systemData, modifiers);
     this._calculateKarmaPool(systemData);
   }
 
@@ -160,27 +160,17 @@ export class SR2Actor extends Actor {
 
     // Magic Pool (stored as `pools.spell`) = Sorcery + Power Focus (spellcasters only)
     if (isSpellcaster) {
-      const sorcerySkill = this._getHighestSorcerySkill();
+      const sorcerySkill = sr2GetHighestSkillRatingByBaseSkill(this, "Sorcery");
       systemData.pools.spell.max = sorcerySkill + powerFocusBonus;
     } else {
       systemData.pools.spell.max = 0;
     }
 
-    // Matrix tests do not benefit from physical reflex boosters (SR2 Hacking Pool).
-    const naturalReaction = Math.max(
-      0,
-      Math.floor(
-        ((Number(attrs.quickness.value) || 0) + (Number(attrs.intelligence.value) || 0)) / 2,
-      ),
-    );
-    const hackingSkill = this._getHighestComputerSkill();
-    systemData.pools.hacking.max = naturalReaction + hackingSkill;
-
-    // While rigging, only the rig modifies natural Reaction. Keep the manual
-    // Control counter available for tables that track rigging externally.
-    systemData.pools.control.max = modifiers.rigLevel
-      ? naturalReaction + 2 * modifiers.rigLevel
-      : modifiedAttrs.reaction;
+    const operation = sr2OperationProfile(this);
+    this._calculateInitiative(systemData, operation);
+    const computer = sr2GetHighestSkillRatingByBaseSkill(this, "Computer");
+    systemData.pools.hacking.max = operation.mode === "terminal" ? 0 : operation.hackingReaction + computer;
+    systemData.pools.control.max = operation.control;
 
     // Task Pool = Modified Intelligence + highest relevant skill (simplified - using Intelligence base)
     systemData.pools.task.max = modifiedAttrs.intelligence;
@@ -208,77 +198,13 @@ export class SR2Actor extends Actor {
     });
   }
 
-  /**
-   * Get the rating of a skill by base skill name
-   */
-  _getSkillMaxRatingValue(skill) {
-    if (!skill?.system) return 0;
-
-    const ratings = sr2ReadSkillRatings(skill.system);
-    return Math.max(ratings.baseRating, ratings.concentrationRating, ratings.specializationRating);
-  }
-
-  /**
-   * Get the rating of a skill by base skill name
-   */
-  _getSkillRating(baseSkillName) {
-    const skills = this.items.filter(
-      (i) => i.type === "skill" && i.system.baseSkill === baseSkillName,
-    );
-    if (skills.length === 0) return 0;
-
-    // Return the highest rating if multiple concentrations exist
-    return Math.max(...skills.map((skill) => this._getSkillMaxRatingValue(skill)));
-  }
-
-  /**
-   * Get the highest Computer skill rating for Hacking Pool
-   * Looks for Computer base skill and any concentrations (Software, etc.)
-   */
-  _getHighestComputerSkill() {
-    const computerSkills = this.items.filter(
-      (i) => i.type === "skill" && i.system.baseSkill === "Computer",
-    );
-
-    if (computerSkills.length === 0) return 0;
-
-    // Return the highest rating among all Computer skill concentrations
-    return Math.max(...computerSkills.map((skill) => this._getSkillMaxRatingValue(skill)));
-  }
-
-  /**
-   * Get the highest Sorcery skill rating for Magic Pool
-   * Looks for Sorcery base skill and any concentrations
-   */
-  _getHighestSorcerySkill() {
-    const sorcerySkills = this.items.filter(
-      (i) => i.type === "skill" && i.system.baseSkill === "Sorcery",
-    );
-
-    if (sorcerySkills.length === 0) return 0;
-
-    // Return the highest rating among all Sorcery skill concentrations
-    return Math.max(...sorcerySkills.map((skill) => this._getSkillMaxRatingValue(skill)));
-  }
-
   _getPowerFocusBonus() {
-    const powerFoci = this.items.filter(
-      (i) =>
-        i.type === "gear" &&
-        i.system?.equipped &&
-        sr2ParseFocusName(i.name)?.kind === "power focus",
-    );
-
-    if (powerFoci.length === 0) return 0;
-
-    let highestRating = 0;
-    for (const focus of powerFoci) {
-      const parsed = sr2ParseFocusName(focus.name);
-      const rating = parsed?.kind === "power focus" ? Number(parsed.rating) || 0 : 0;
-      if (Number.isFinite(rating) && rating > highestRating) highestRating = rating;
+    let highest = 0;
+    for (const item of this.items.filter(i => i.type === "gear" && i.system?.equipped)) {
+      const focus = sr2ParseFocusName(item.name);
+      if (focus?.kind === "power focus") highest = Math.max(highest, focus.rating);
     }
-
-    return highestRating;
+    return highest;
   }
 
   _getHeavyArmorCombatPoolPenalty(modifiedQuickness) {
@@ -387,17 +313,9 @@ export class SR2Actor extends Actor {
   /**
    * Calculate initiative
    */
-  _calculateInitiative(systemData, modifiers = null) {
-    const attrs = systemData.attributes;
-    if (!modifiers) modifiers = this._calculateAugmentationModifiers();
-
-    // Base initiative = Reaction (already includes modifiers via derived attributes)
-    if (!systemData.initiative) systemData.initiative = {};
-    systemData.initiative.base = attrs.reaction.value;
-
-    // Initiative dice = 1 base + INI modifiers from cyberware
-    systemData.initiative.dice = 1 + (modifiers.INI || 0);
-    const { dice, base } = sr2GetInitiativeTerms({ system: systemData });
+  _calculateInitiative(systemData, operation) {
+    systemData.initiative ??= {};
+    const { dice, base } = sr2GetInitiativeTerms(this, operation);
     systemData.initiative.dice = dice;
     systemData.initiative.base = base;
   }

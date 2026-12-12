@@ -35,9 +35,11 @@ import {
   ensureEncounterCombatant,
   rollEncounterInitiative,
   sr2RollInitiativeToChat,
+  sr2GetInitiativeTerms,
 } from "../actions/initiative.js";
 import { sr2EscapeHtml } from "../utils/html.js";
 import { sr2PostMagicResult, sr2RollDrain, sr2WoundSelector } from "./magic-rolls.js";
+import { sr2OperationView } from "../rules/operation.js";
 import { sr2PrepareSkillRoll } from "../actions/skill-roll.js";
 import { sr2BuildRangedModifierSummary } from "../rules/attack-modifiers.js";
 import {
@@ -520,6 +522,9 @@ export class SR2ActorSheet extends ActorSheet {
     const modifiers =
       this.actor._sr2AugmentationModifiers ?? this.actor._calculateAugmentationModifiers();
     context.augmentationModifiers = modifiers;
+    context.operation = sr2OperationView(this.actor);
+    const initiative = sr2GetInitiativeTerms(this.actor, context.operation);
+    context.system.initiative = { ...context.system.initiative, dice: initiative.dice, base: initiative.base };
 
     // Calculate total modified attributes for display
     const attrs = context.system.attributes;
@@ -531,7 +536,7 @@ export class SR2ActorSheet extends ActorSheet {
       intelligence: attrs.intelligence.value + (modifiers.INT || 0),
       willpower: attrs.willpower.value + (modifiers.WIL || 0),
       reaction: attrs.reaction.value, // Already includes modifiers
-      initiativeDice: 1 + (modifiers.INI || 0),
+      initiativeDice: initiative.dice,
     };
 
     // Main and the roll dialog share balances. Equipment names do not determine visibility.
@@ -541,7 +546,7 @@ export class SR2ActorSheet extends ActorSheet {
     );
     const control = context.dicePools.find((pool) => pool.key === "control");
     if (control && modifiers.rigLevel) {
-      control.riggedInitiative = `${1 + modifiers.rigLevel}d6+${control.max}`;
+      control.riggedInitiative = `${context.operation.riggedDice}d6+${control.max}`;
     }
   }
 
@@ -1876,6 +1881,7 @@ export class SR2ActorSheet extends ActorSheet {
 
     const poolCaps = {
       hacking: Math.max(0, Number(dicePool) || 0),
+      control: Math.max(0, Number(dicePool) || 0),
       ...(enrichedContext?.poolCaps && typeof enrichedContext.poolCaps === "object"
         ? enrichedContext.poolCaps
         : {}),
